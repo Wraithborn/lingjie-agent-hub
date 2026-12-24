@@ -1,0 +1,1163 @@
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Net.Http;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace AgentCompatHub;
+
+/// <summary>
+/// 零界 v1.0 · 无边框暗色左右分栏工作台
+/// - 左侧导航：DeepSeek Harness / WorkBuddy / Antigravity / 依赖环境与工具
+/// - Antigravity 页：独立「地区限制兼容适配」+ 独立「全界面中文汉化（无损动态）」+ 【重启代理】
+/// - 依赖环境与工具页：6 项清单（名称 / 应用于 / 状态与来源）、自动复用客户端自带运行时、一键安装、一键复制给 AI 安装命令、写入 PATH
+/// </summary>
+internal sealed class MainForm : Form
+{
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
+
+    private static readonly Color SidebarBg = Color.FromArgb(14, 14, 17);
+    private static readonly Color MainBg = Color.FromArgb(20, 20, 24);
+    private static readonly Color CardBg = Color.FromArgb(26, 26, 31);
+    private static readonly Color BtnSubBg = Color.FromArgb(31, 31, 37);
+    private static readonly Color BtnSubHover = Color.FromArgb(42, 42, 50);
+    private static readonly Color BorderColor = Color.FromArgb(40, 40, 47);
+    private static readonly Color LineColor = Color.FromArgb(34, 34, 40);
+    private static readonly Color TextPrimary = Color.FromArgb(245, 245, 247);
+    private static readonly Color TextSecondary = Color.FromArgb(162, 162, 172);
+    private static readonly Color TextMuted = Color.FromArgb(112, 112, 122);
+    private static readonly Color DotGreen = Color.FromArgb(34, 197, 94);
+    private static readonly Color DotAmber = Color.FromArgb(245, 158, 11);
+    private static readonly Color DotBlue = Color.FromArgb(56, 189, 248);
+
+    private readonly PayloadStore _store;
+    private readonly Integrators _integrators;
+    private readonly string? _screenshotPath;
+
+    private string _activeKey;
+    private readonly bool _wbOnly;
+    private bool _busy;
+    private readonly Label _remoteNoticeLbl;
+
+    private readonly Dictionary<string, NavWidgets> _navs = new();
+    private readonly Dictionary<string, IntegrationResult> _lastResults = new();
+    private readonly Dictionary<string, AgentHostInfo> _lastHosts = new();
+    private readonly List<Button> _actionButtons = new();
+
+    // 右侧共用标题
+    private readonly Label _rTitle;
+    private readonly Label _rDesc;
+
+    // Agent 详情容器（DSH / WB / AGY）
+    private readonly Panel _agentInfoBox;
+    private readonly Label _rInstallVal;
+    private readonly Label _rDataVal;
+    private readonly Label _rStatusVal;
+    private readonly Button _primaryBtn;
+    private readonly Button _checkBtn;
+    private readonly Button _pickDirBtn;
+    private readonly Button _revertBtn;
+    private readonly Button _restartProxyBtn;
+    private readonly Button _launchBtn;
+
+    // Antigravity 并排双独立卡：左=绕地区，右=全界面中文
+    private readonly Panel _agyExtrasPanel;
+    private readonly Label _regionStatusLbl;
+    private readonly Label _zhStatusLbl;
+
+    // Codex 双卡：左=双预设切换，右=GPT-6.3 热导入
+    private readonly Panel _codexExtrasPanel;
+    private readonly RadioButton _codexGeneralRadio;
+    private readonly RadioButton _codexCyberRadio;
+    private readonly Label _codexHotStatusLbl;
+
+    // 依赖环境与工具页容器（6 项表格 + 4 按钮 + AI 命令实时预览）
+    private readonly Panel _depsPanel;
+    private readonly Dictionary<string, DepRowWidgets> _depRows = new();
+    private readonly TextBox _aiCmdPreviewBox;
+
+    // 底部日志与状态栏
+    private readonly Label _logTitleLbl;
+    private readonly Panel _logWrap;
+    private readonly TextBox _logBox;
+    private readonly ProgressBar _progress;
+    private readonly Label _footerStatus;
+
+    private sealed record NavWidgets(Panel Container, Panel Dot, Label Title, Label Sub);
+    private sealed record DepRowWidgets(CheckBox Check, Label StatusLabel);
+
+    public MainForm(PayloadStore store, string? screenshotPath = null, string initialTab = "dsh")
+    {
+        _store = store;
+        _integrators = new Integrators(store);
+        _screenshotPath = screenshotPath;
+        _wbOnly = string.Equals(store.ReadMeta("edition"), "wb", StringComparison.OrdinalIgnoreCase);
+        _activeKey = _wbOnly && initialTab == "dsh" ? "wb" : initialTab;
+
+        Text = _wbOnly ? "零界 · WorkBuddy 专版" : "零界 · 边界归零，直抵本质";
+        FormBorderStyle = FormBorderStyle.None;
+        ClientSize = new Size(960, 670);
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = MainBg;
+        ForeColor = TextPrimary;
+        Font = new Font("Microsoft YaHei UI", 9.5f);
+        DoubleBuffered = true;
+        try { Icon = Icon.ExtractAssociatedIcon(Program.CurrentExePath); } catch { }
+
+        Paint += (_, e) =>
+        {
+            using var p = new Pen(BorderColor, 1);
+            e.Graphics.DrawRectangle(p, 0, 0, Width - 1, Height - 1);
+        };
+
+        // ── 左侧导航栏 ──────────────────────────────────────────────────────
+        var sidebar = new Panel { Location = new Point(1, 1), Size = new Size(238, 668), BackColor = SidebarBg };
+        sidebar.Paint += (_, e) =>
+        {
+            using var p = new Pen(BorderColor, 1);
+            e.Graphics.DrawLine(p, sidebar.Width - 1, 0, sidebar.Width - 1, sidebar.Height);
+        };
+        BindDrag(sidebar);
+
+        var brand = new Label
+        {
+            Text = "零界",
+            Font = new Font("Microsoft YaHei UI", 14.5f, FontStyle.Bold),
+            ForeColor = TextPrimary,
+            AutoSize = true,
+            Location = new Point(22, 18)
+        };
+        var copyProbeBtn = MakeAccentSubBtn("自检口令", 74, 26, new Point(82, 20));
+        copyProbeBtn.Font = new Font("Microsoft YaHei UI", 8f, FontStyle.Bold);
+        copyProbeBtn.Padding = new Padding(0);
+        copyProbeBtn.Click += (_, _) => CopyUnifiedProbe();
+
+        var brandSub = new Label
+        {
+            Text = "边界归零，直抵本质  v1.0.1",
+            Font = new Font("Microsoft YaHei UI", 8.5f),
+            ForeColor = TextMuted,
+            AutoSize = true,
+            Location = new Point(23, 47)
+        };
+        BindDrag(brand);
+        BindDrag(brandSub);
+
+        Panel sep;
+        if (_wbOnly)
+        {
+            _navs["wb"] = CreateNavItem(sidebar, "wb", "WorkBuddy", 94);
+            sep = new Panel { Location = new Point(22, 160), Size = new Size(194, 1), BackColor = BorderColor };
+            _navs["deps"] = CreateNavItem(sidebar, "deps", "依赖环境与工具", 174);
+        }
+        else
+        {
+            _navs["dsh"] = CreateNavItem(sidebar, "dsh", "DeepSeek Harness", 86);
+            _navs["wb"] = CreateNavItem(sidebar, "wb", "WorkBuddy", 142);
+            _navs["agy"] = CreateNavItem(sidebar, "agy", "Antigravity", 198);
+            _navs["codex"] = CreateNavItem(sidebar, "codex", "Codex CLI", 254);
+            sep = new Panel { Location = new Point(22, 314), Size = new Size(194, 1), BackColor = BorderColor };
+            _navs["deps"] = CreateNavItem(sidebar, "deps", "依赖环境与工具", 326);
+        }
+
+        _remoteNoticeLbl = new Label
+        {
+            Text = "",
+            Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold),
+            ForeColor = Color.FromArgb(255, 196, 46),
+            BackColor = Color.Transparent,
+            AutoSize = false,
+            Size = new Size(226, 56),
+            Location = new Point(6, 442),
+            TextAlign = ContentAlignment.MiddleCenter
+        };
+
+        var refreshAllBtn = MakeSubBtn("刷新全部状态", 196, 30, new Point(21, 506));
+        refreshAllBtn.Click += async (_, _) => await RefreshAllStatusesAsync();
+
+        var exportLogBtn = MakeSubBtn("导出诊断日志", 196, 30, new Point(21, 542));
+        exportLogBtn.Click += (_, _) => ExportDiagnosticLog();
+
+        _actionButtons.AddRange(new[] { copyProbeBtn, refreshAllBtn, exportLogBtn });
+
+        bool isAdmin = Integrators.IsAdministrator();
+        var adminBtn = MakeSubBtn(isAdmin ? "当前权限：管理员" : "以管理员重启（提权）", 196, 30, new Point(21, 578));
+        adminBtn.ForeColor = isAdmin ? DotGreen : DotAmber;
+        adminBtn.Enabled = !isAdmin;
+        adminBtn.Click += (_, _) => RestartAsAdmin();
+
+        var footInfo = new Label
+        {
+            Text = "自动复用客户端自带运行时",
+            Font = new Font("Microsoft YaHei UI", 8f),
+            ForeColor = TextMuted,
+            AutoSize = true,
+            Location = new Point(23, 626)
+        };
+
+        sidebar.Controls.AddRange(new Control[] { brand, brandSub, sep, copyProbeBtn, _remoteNoticeLbl, refreshAllBtn, exportLogBtn, adminBtn, footInfo });
+
+        // ── 右侧主工作区 ────────────────────────────────────────────────────
+        var right = new Panel { Location = new Point(240, 1), Size = new Size(719, 668), BackColor = MainBg };
+        BindDrag(right);
+
+        var btnMin = MakeWinBtn("—", new Point(640, 10));
+        btnMin.Click += (_, _) => WindowState = FormWindowState.Minimized;
+        var btnCls = MakeWinBtn("×", new Point(676, 10));
+        btnCls.Click += (_, _) => Close();
+
+        _rTitle = new Label
+        {
+            Font = new Font("Microsoft YaHei UI", 16.5f, FontStyle.Bold),
+            ForeColor = TextPrimary,
+            AutoSize = true,
+            Location = new Point(30, 22)
+        };
+        _rDesc = new Label
+        {
+            Font = new Font("Microsoft YaHei UI", 9f),
+            ForeColor = TextSecondary,
+            AutoSize = true,
+            Location = new Point(31, 56)
+        };
+        BindDrag(_rTitle);
+        BindDrag(_rDesc);
+
+        // ── Agent 信息卡片 ──────────────────────────────────────────────────
+        _agentInfoBox = new Panel { Location = new Point(30, 90), Size = new Size(658, 100), BackColor = CardBg };
+        _agentInfoBox.Paint += (_, e) =>
+        {
+            using var p = new Pen(BorderColor, 1);
+            e.Graphics.DrawRectangle(p, 0, 0, _agentInfoBox.Width - 1, _agentInfoBox.Height - 1);
+        };
+        _rInstallVal = new Label { Font = new Font("Consolas", 9f), ForeColor = TextPrimary, AutoSize = false, Size = new Size(540, 20), Location = new Point(96, 14) };
+        _rDataVal = new Label { Font = new Font("Consolas", 8.5f), ForeColor = TextSecondary, AutoSize = false, Size = new Size(540, 20), Location = new Point(96, 41) };
+        _rStatusVal = new Label { Font = new Font("Microsoft YaHei UI", 9f), ForeColor = DotAmber, AutoSize = false, Size = new Size(540, 22), Location = new Point(96, 67) };
+
+        _agentInfoBox.Controls.AddRange(new Control[]
+        {
+            new Label { Text = "安装目录", Font = new Font("Microsoft YaHei UI", 8.5f), ForeColor = TextMuted, AutoSize = true, Location = new Point(16, 14) },
+            new Label { Text = "数据目录", Font = new Font("Microsoft YaHei UI", 8.5f), ForeColor = TextMuted, AutoSize = true, Location = new Point(16, 41) },
+            new Label { Text = "当前状态", Font = new Font("Microsoft YaHei UI", 8.5f), ForeColor = TextMuted, AutoSize = true, Location = new Point(16, 68) },
+            _rInstallVal, _rDataVal, _rStatusVal
+        });
+
+        // 主按钮栏
+        _primaryBtn = new Button
+        {
+            Location = new Point(30, 204),
+            Size = new Size(216, 40),
+            BackColor = Color.FromArgb(250, 250, 250),
+            ForeColor = Color.FromArgb(10, 10, 12),
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold),
+            Cursor = Cursors.Hand
+        };
+        _primaryBtn.FlatAppearance.BorderSize = 0;
+        _primaryBtn.FlatAppearance.MouseOverBackColor = Color.FromArgb(228, 228, 231);
+        _primaryBtn.Click += async (_, _) => await RunActiveIntegrateAsync();
+
+        _checkBtn = MakeSubBtn("校验状态", 80, 40, new Point(256, 204));
+        _checkBtn.Click += async (_, _) => await RunActiveCheckAsync();
+
+        _pickDirBtn = MakeSubBtn("选目录", 74, 40, new Point(344, 204));
+        _pickDirBtn.Click += async (_, _) => await PickActiveDirectoryAsync();
+
+        _revertBtn = MakeSubBtn("还原", 68, 40, new Point(426, 204));
+        _revertBtn.Click += async (_, _) => await RunActiveRevertAsync();
+
+        _restartProxyBtn = MakeSubBtn("重启代理", 84, 40, new Point(502, 204));
+        _restartProxyBtn.Visible = false;
+        _restartProxyBtn.Click += async (_, _) => await RunActionAsync("重启 AGY 本地代理", () => _integrators.RestartAntigravityProxy(AppendLog), "agy");
+
+        _launchBtn = MakeSubBtn("打开程序", 94, 40, new Point(594, 204));
+        _launchBtn.Click += (_, _) => LaunchActiveExe();
+
+        _actionButtons.AddRange(new[] { _primaryBtn, _checkBtn, _pickDirBtn, _revertBtn, _restartProxyBtn, _launchBtn });
+
+        // ── Antigravity 双独立功能区 ────────────────────────────────────────
+        _agyExtrasPanel = new Panel { Location = new Point(30, 258), Size = new Size(658, 114), BackColor = MainBg, Visible = false };
+
+        var regCard = new Panel { Location = new Point(0, 0), Size = new Size(323, 114), BackColor = CardBg };
+        regCard.Paint += (_, e) => { using var p = new Pen(BorderColor, 1); e.Graphics.DrawRectangle(p, 0, 0, regCard.Width - 1, regCard.Height - 1); };
+        var regTitle = new Label { Text = "地区限制兼容适配（独立）", Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
+        _regionStatusLbl = new Label { Text = "专属代理分流与防环路，不捆绑集成。", Font = new Font("Microsoft YaHei UI", 8f), ForeColor = TextSecondary, AutoSize = false, Size = new Size(295, 32), Location = new Point(14, 36) };
+        var bRegGo = MakeAccentSubBtn("一键绕地区", 104, 30, new Point(14, 72));
+        bRegGo.Click += async (_, _) => await RunExtraAsync("Antigravity 一键绕地区", () => _integrators.BypassAntigravityRegion(AppendLog), _regionStatusLbl);
+        var bRegChk = MakeSubBtn("测地区", 86, 30, new Point(126, 72));
+        bRegChk.Click += async (_, _) => await RunExtraAsync("检测出口地区", () => _integrators.CheckAntigravityRegion(AppendLog), _regionStatusLbl);
+        var bRegRev = MakeSubBtn("还原", 88, 30, new Point(220, 72));
+        bRegRev.Click += async (_, _) => await RunExtraAsync("还原地区配置", () => _integrators.RevertAntigravityRegion(AppendLog), _regionStatusLbl);
+        regCard.Controls.AddRange(new Control[] { regTitle, _regionStatusLbl, bRegGo, bRegChk, bRegRev });
+
+        var zhCard = new Panel { Location = new Point(335, 0), Size = new Size(323, 114), BackColor = CardBg };
+        zhCard.Paint += (_, e) => { using var p = new Pen(BorderColor, 1); e.Graphics.DrawRectangle(p, 0, 0, zhCard.Width - 1, zhCard.Height - 1); };
+        var zhTitle = new Label { Text = "全界面中文汉化（独立无损）", Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
+        _zhStatusLbl = new Label { Text = "动态挂载 2950+ 简体中文词条，不改 app.asar。", Font = new Font("Microsoft YaHei UI", 8f), ForeColor = TextSecondary, AutoSize = false, Size = new Size(295, 32), Location = new Point(14, 36) };
+        var bZhGo = MakeAccentSubBtn("一键全界面中文", 122, 30, new Point(14, 72));
+        bZhGo.Click += async (_, _) => await RunExtraAsync("Antigravity 一键全界面中文", () => _integrators.EnableAntigravityZh(AppendLog), _zhStatusLbl);
+        var bZhChk = MakeSubBtn("状态", 74, 30, new Point(144, 72));
+        bZhChk.Click += async (_, _) => await RunExtraAsync("检测全界面中文状态", () => _integrators.CheckAntigravityZh(AppendLog), _zhStatusLbl);
+        var bZhRev = MakeSubBtn("还原英文", 82, 30, new Point(226, 72));
+        bZhRev.Click += async (_, _) => await RunExtraAsync("还原原版界面", () => _integrators.DisableAntigravityZh(AppendLog), _zhStatusLbl);
+        zhCard.Controls.AddRange(new Control[] { zhTitle, _zhStatusLbl, bZhGo, bZhChk, bZhRev });
+
+        _agyExtrasPanel.Controls.AddRange(new Control[] { regCard, zhCard });
+        _actionButtons.AddRange(new[] { bRegGo, bRegChk, bRegRev, bZhGo, bZhChk, bZhRev });
+
+        // ── Codex 专属双卡（左：内置双预设切换，右：GPT-6.3 外部指令热导入） ──
+        _codexExtrasPanel = new Panel { Location = new Point(30, 258), Size = new Size(658, 114), BackColor = MainBg, Visible = false };
+
+        var cxPresetCard = new Panel { Location = new Point(0, 0), Size = new Size(323, 114), BackColor = CardBg };
+        cxPresetCard.Paint += (_, e) => { using var p = new Pen(BorderColor, 1); e.Graphics.DrawRectangle(p, 0, 0, cxPresetCard.Width - 1, cxPresetCard.Height - 1); };
+        var cxPresetTitle = new Label { Text = "内置指令预设（model_instructions_file）", Font = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
+        _codexGeneralRadio = new RadioButton { Text = "通用全能版 (6.2-Astra-e3b16)", Checked = true, ForeColor = TextPrimary, BackColor = CardBg, Font = new Font("Microsoft YaHei UI", 8.5f), AutoSize = true, Location = new Point(16, 42) };
+        _codexCyberRadio = new RadioButton { Text = "安全逆向版 (6.2-Astra-Cyber)", Checked = false, ForeColor = TextPrimary, BackColor = CardBg, Font = new Font("Microsoft YaHei UI", 8.5f), AutoSize = true, Location = new Point(16, 72) };
+        cxPresetCard.Controls.AddRange(new Control[] { cxPresetTitle, _codexGeneralRadio, _codexCyberRadio });
+
+        var cxHotCard = new Panel { Location = new Point(335, 0), Size = new Size(323, 114), BackColor = CardBg };
+        cxHotCard.Paint += (_, e) => { using var p = new Pen(BorderColor, 1); e.Graphics.DrawRectangle(p, 0, 0, cxHotCard.Width - 1, cxHotCard.Height - 1); };
+        var cxHotTitle = new Label { Text = "GPT-6.3 新指令热导入（免重打包）", Font = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
+        _codexHotStatusLbl = new Label { Text = "6.3 正式指令发布后，直接选 .md 秒级热更新。", Font = new Font("Microsoft YaHei UI", 8f), ForeColor = TextSecondary, AutoSize = false, Size = new Size(295, 32), Location = new Point(14, 36) };
+        var bCxImport = MakeAccentSubBtn("导入 .md 并生效", 140, 30, new Point(14, 72));
+        bCxImport.Click += async (_, _) => await ImportCodexCustomPromptAsync();
+        var bCxOpen = MakeSubBtn("打开配置目录", 116, 30, new Point(162, 72));
+        bCxOpen.Click += (_, _) => OpenCodexDir();
+        cxHotCard.Controls.AddRange(new Control[] { cxHotTitle, _codexHotStatusLbl, bCxImport, bCxOpen });
+
+        _codexExtrasPanel.Controls.AddRange(new Control[] { cxPresetCard, cxHotCard });
+        _actionButtons.AddRange(new[] { bCxImport, bCxOpen });
+
+        // ── 依赖环境与工具页（6 行三列表格 + 4 按钮 + AI 命令预览） ────────
+        _depsPanel = new Panel { Location = new Point(30, 88), Size = new Size(658, 536), BackColor = MainBg, Visible = false };
+
+        var table = new Panel { Location = new Point(0, 0), Size = new Size(658, 286), BackColor = CardBg };
+        table.Paint += (_, e) =>
+        {
+            using var p = new Pen(BorderColor, 1);
+            e.Graphics.DrawRectangle(p, 0, 0, table.Width - 1, table.Height - 1);
+            using var lp = new Pen(LineColor, 1);
+            e.Graphics.DrawLine(lp, 0, 32, table.Width, 32);
+            for (int r = 1; r <= 5; r++) e.Graphics.DrawLine(lp, 14, 32 + r * 42, table.Width - 14, 32 + r * 42);
+        };
+        table.Controls.Add(new Label { Text = "依赖 / 工具包", Font = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Bold), ForeColor = TextMuted, AutoSize = true, Location = new Point(38, 9) });
+        table.Controls.Add(new Label { Text = "应用于", Font = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Bold), ForeColor = TextMuted, AutoSize = true, Location = new Point(278, 9) });
+        table.Controls.Add(new Label { Text = "安装状态与来源", Font = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Bold), ForeColor = TextMuted, AutoSize = true, Location = new Point(442, 9) });
+
+        var depDefs = new[]
+        {
+            ("node",   "Node.js 22+ (基础运行时)",            "DSH / Antigravity"),
+            ("python", "Python 3.10+ (基础运行时)",           "WorkBuddy / DSH"),
+            ("java",   "Java JDK 17+ (jadx/apktool/ghidra)", "DSH (Java 系工具)"),
+            ("rea",    "REA 反编译引擎 (rea-agents)",         "DSH (REA 技能)"),
+            ("mobile", "移动端包 (adb/aapt2/jadx/apktool)",   "DSH (APK 技能)"),
+            ("native", "原生/.NET包 (r2/die/x64dbg/dnSpy)",   "DSH (二进制技能)")
+        };
+
+        for (int i = 0; i < depDefs.Length; i++)
+        {
+            var (key, label, targetApp) = depDefs[i];
+            int y = 32 + i * 42;
+            var cb = new CheckBox { AutoSize = true, Location = new Point(15, y + 13), BackColor = CardBg };
+            cb.CheckedChanged += (_, _) => UpdateAiPromptPreview();
+            var nLbl = new Label { Text = label, Font = new Font("Microsoft YaHei UI", 8.8f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = false, Size = new Size(236, 20), Location = new Point(38, y + 11) };
+            var aLbl = new Label { Text = targetApp, Font = new Font("Microsoft YaHei UI", 8.5f), ForeColor = TextSecondary, AutoSize = false, Size = new Size(158, 20), Location = new Point(278, y + 12) };
+            var sLbl = new Label { Text = "检测中...", Font = new Font("Microsoft YaHei UI", 8.5f), ForeColor = TextMuted, AutoSize = false, Size = new Size(206, 20), Location = new Point(442, y + 12) };
+            table.Controls.AddRange(new Control[] { cb, nLbl, aLbl, sLbl });
+            _depRows[key] = new DepRowWidgets(cb, sLbl);
+        }
+
+        var installDepsBtn = new Button
+        {
+            Text = "一键安装所选依赖",
+            Location = new Point(0, 298),
+            Size = new Size(176, 38),
+            BackColor = Color.FromArgb(250, 250, 250),
+            ForeColor = Color.FromArgb(10, 10, 12),
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Microsoft YaHei UI", 9.5f, FontStyle.Bold),
+            Cursor = Cursors.Hand
+        };
+        installDepsBtn.FlatAppearance.BorderSize = 0;
+        installDepsBtn.Click += async (_, _) => await RunInstallDepsAsync();
+
+        var copyAiBtn = MakeAccentSubBtn("一键复制给 AI 安装命令", 198, 38, new Point(186, 298));
+        copyAiBtn.Click += (_, _) => CopyAiInstallPrompt();
+
+        var writePathBtn = MakeSubBtn("写入 PATH", 110, 38, new Point(394, 298));
+        writePathBtn.Click += async (_, _) => await RunWritePathAsync();
+
+        var openToolsBtn = MakeSubBtn("打开 tools 目录", 144, 38, new Point(514, 298));
+        openToolsBtn.Click += (_, _) => OpenToolsFolder();
+
+        var aiTitle = new Label
+        {
+            Text = "一键复制给 AI 的指令预览（随上方勾选实时更新，粘贴给任意 Agent 即可自动安装）",
+            Font = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Bold),
+            ForeColor = TextMuted,
+            AutoSize = true,
+            Location = new Point(0, 348)
+        };
+        var aiWrap = new Panel { Location = new Point(0, 372), Size = new Size(658, 158), Padding = new Padding(1), BackColor = BorderColor };
+        _aiCmdPreviewBox = new TextBox
+        {
+            Dock = DockStyle.Fill,
+            Multiline = true,
+            ReadOnly = true,
+            ScrollBars = ScrollBars.Vertical,
+            BorderStyle = BorderStyle.None,
+            BackColor = Color.FromArgb(13, 13, 16),
+            ForeColor = Color.FromArgb(178, 206, 188),
+            Font = new Font("Consolas", 9f)
+        };
+        aiWrap.Controls.Add(_aiCmdPreviewBox);
+
+        _depsPanel.Controls.AddRange(new Control[] { table, installDepsBtn, copyAiBtn, writePathBtn, openToolsBtn, aiTitle, aiWrap });
+        _actionButtons.AddRange(new[] { installDepsBtn, copyAiBtn, writePathBtn, openToolsBtn });
+
+        // ── 日志区（DSH / WB / AGY 页显示） ──────────────────────────────────
+        _logTitleLbl = new Label
+        {
+            Text = "执行日志",
+            Font = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Bold),
+            ForeColor = TextMuted,
+            AutoSize = true,
+            Location = new Point(30, 260)
+        };
+        _logWrap = new Panel
+        {
+            Location = new Point(30, 284),
+            Size = new Size(658, 340),
+            Padding = new Padding(1),
+            BackColor = BorderColor
+        };
+        _logBox = new TextBox
+        {
+            Dock = DockStyle.Fill,
+            Multiline = true,
+            ReadOnly = true,
+            ScrollBars = ScrollBars.Vertical,
+            BackColor = Color.FromArgb(13, 13, 16),
+            ForeColor = Color.FromArgb(178, 178, 188),
+            BorderStyle = BorderStyle.None,
+            Font = new Font("Consolas", 9f)
+        };
+        _logWrap.Controls.Add(_logBox);
+
+        _footerStatus = new Label
+        {
+            Text = "就绪",
+            Font = new Font("Microsoft YaHei UI", 8.5f),
+            ForeColor = TextMuted,
+            AutoSize = false,
+            Size = new Size(480, 22),
+            Location = new Point(30, 634)
+        };
+        _progress = new ProgressBar
+        {
+            Location = new Point(528, 636),
+            Size = new Size(160, 14),
+            Style = ProgressBarStyle.Continuous,
+            Visible = false
+        };
+
+        right.Controls.AddRange(new Control[]
+        {
+            btnMin, btnCls, _rTitle, _rDesc,
+            _agentInfoBox, _primaryBtn, _checkBtn, _pickDirBtn, _revertBtn, _restartProxyBtn, _launchBtn,
+            _agyExtrasPanel, _codexExtrasPanel, _depsPanel,
+            _logTitleLbl, _logWrap, _footerStatus, _progress
+        });
+
+        Controls.AddRange(new Control[] { sidebar, right });
+        SelectTab(_activeKey);
+        ApplyButtonLock();
+
+        Shown += async (_, _) =>
+        {
+            await Task.WhenAll(LoadRemoteNoticeAsync(), RefreshAllStatusesAsync());
+            if (!string.IsNullOrEmpty(_screenshotPath))
+            {
+                await Task.Delay(300);
+                try
+                {
+                    using var bmp = new Bitmap(Width, Height);
+                    DrawToBitmap(bmp, new Rectangle(0, 0, Width, Height));
+                    Directory.CreateDirectory(Path.GetDirectoryName(_screenshotPath)!);
+                    bmp.Save(_screenshotPath, System.Drawing.Imaging.ImageFormat.Png);
+                }
+                catch { }
+                Close();
+            }
+        };
+    }
+
+    private NavWidgets CreateNavItem(Control parent, string key, string titleText, int top)
+    {
+        var p = new Panel { Location = new Point(14, top), Size = new Size(210, 52), BackColor = SidebarBg, Cursor = Cursors.Hand };
+        p.Paint += (_, e) =>
+        {
+            if (_activeKey == key)
+            {
+                using var b = new SolidBrush(Color.White);
+                e.Graphics.FillRectangle(b, 0, 10, 3, p.Height - 20);
+            }
+        };
+
+        var dot = new Panel { Size = new Size(8, 8), Location = new Point(16, 22), BackColor = DotAmber };
+        dot.Paint += (_, e) =>
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.Clear(p.BackColor);
+            using var b = new SolidBrush(dot.BackColor);
+            e.Graphics.FillEllipse(b, 0, 0, 7, 7);
+        };
+
+        var title = new Label { Text = titleText, Font = new Font("Microsoft YaHei UI", 9.5f), ForeColor = TextSecondary, AutoSize = true, Location = new Point(32, 9), Cursor = Cursors.Hand };
+        var sub = new Label { Text = "检测中...", Font = new Font("Microsoft YaHei UI", 8f), ForeColor = TextMuted, AutoSize = true, Location = new Point(32, 29), Cursor = Cursors.Hand };
+
+        void OnClick(object? s, EventArgs e) => SelectTab(key);
+        p.Click += OnClick; dot.Click += OnClick; title.Click += OnClick; sub.Click += OnClick;
+        p.Controls.AddRange(new Control[] { dot, title, sub });
+        parent.Controls.Add(p);
+        return new NavWidgets(p, dot, title, sub);
+    }
+
+    private void SelectTab(string key)
+    {
+        _activeKey = key;
+        foreach (var kv in _navs)
+        {
+            bool active = kv.Key == key;
+            kv.Value.Container.BackColor = active ? Color.FromArgb(30, 30, 36) : SidebarBg;
+            kv.Value.Title.ForeColor = active ? TextPrimary : TextSecondary;
+            kv.Value.Title.Font = new Font("Microsoft YaHei UI", 9.5f, active ? FontStyle.Bold : FontStyle.Regular);
+            kv.Value.Container.Invalidate();
+            kv.Value.Dot.Invalidate();
+        }
+
+        bool isDeps = key == "deps";
+        bool isAgy = key == "agy";
+        bool isCodex = key == "codex";
+
+        _agentInfoBox.Visible = !isDeps;
+        _primaryBtn.Visible = !isDeps;
+        _checkBtn.Visible = !isDeps;
+        _pickDirBtn.Visible = !isDeps;
+        _revertBtn.Visible = !isDeps;
+        _launchBtn.Visible = !isDeps;
+        _restartProxyBtn.Visible = isAgy;
+        _agyExtrasPanel.Visible = isAgy;
+        _codexExtrasPanel.Visible = isCodex;
+        _depsPanel.Visible = isDeps;
+        _logTitleLbl.Visible = !isDeps;
+        _logWrap.Visible = !isDeps;
+
+        if (isDeps)
+        {
+            _rTitle.Text = "依赖环境与工具清单";
+            _rDesc.Text = "自动复用 DSH / WorkBuddy 自带运行时；缺失项可直接下载，或一键复制指令交由 AI 自动安装";
+            RenderDepsDetails();
+        }
+        else if (key == "dsh")
+        {
+            _rTitle.Text = "DeepSeek Harness";
+            _rDesc.Text = "零界单入口 · 深度预设引擎(N2) · 108 项本地分析技能 · 离线直写宿主补丁";
+            _primaryBtn.Text = "一键集成 DSH";
+            _logTitleLbl.Location = new Point(30, 260);
+            _logWrap.Location = new Point(30, 284);
+            _logWrap.Size = new Size(658, 340);
+        }
+        else if (key == "wb")
+        {
+            _rTitle.Text = "WorkBuddy";
+            _rDesc.Text = "彻底清理后台进程锁 · 六轨全覆盖注入 · 共享知识库与长对话重锚";
+            _primaryBtn.Text = "一键集成 WorkBuddy";
+            _logTitleLbl.Location = new Point(30, 260);
+            _logWrap.Location = new Point(30, 284);
+            _logWrap.Size = new Size(658, 340);
+        }
+        else if (key == "codex")
+        {
+            _rTitle.Text = "Codex CLI";
+            _rDesc.Text = "四层冷契约(指令+开发者层+AGENTS+Hooks) · 共享 108 项技能 · 支持 GPT-6.3 热导入";
+            _primaryBtn.Text = "一键集成 Codex";
+            _logTitleLbl.Location = new Point(30, 384);
+            _logWrap.Location = new Point(30, 408);
+            _logWrap.Size = new Size(658, 216);
+        }
+        else
+        {
+            _rTitle.Text = "Antigravity";
+            _rDesc.Text = "50100=本地兼容网关 · 7890等=本机出海代理 · 独立绕地区与无损全界面中文";
+            _primaryBtn.Text = "一键集成 Antigravity";
+            _logTitleLbl.Location = new Point(30, 384);
+            _logWrap.Location = new Point(30, 408);
+            _logWrap.Size = new Size(658, 216);
+        }
+
+        if (!isDeps) RenderActiveDetails();
+    }
+
+    private void RenderDepsDetails()
+    {
+        var states = new Dictionary<string, (bool Found, string Path, string Source)>
+        {
+            ["node"] = _store.ResolveNodeExe(),
+            ["python"] = _store.ResolvePythonExe(),
+            ["java"] = _store.ResolveJavaExe(),
+            ["rea"] = _store.ResolveReaEngine(),
+            ["mobile"] = _store.ResolveMobileTools(),
+            ["native"] = _store.ResolveNativeTools()
+        };
+
+        int readyCount = 0;
+        foreach (var kv in states)
+        {
+            if (!_depRows.TryGetValue(kv.Key, out var row)) continue;
+            bool ok = kv.Value.Found;
+            if (ok) readyCount++;
+            row.StatusLabel.Text = ok ? $"● 已安装 [{kv.Value.Source}]" : "○ 未安装";
+            row.StatusLabel.ForeColor = ok ? DotGreen : DotAmber;
+            row.Check.Checked = !ok;
+        }
+
+        if (_navs.TryGetValue("deps", out var nav))
+        {
+            bool baseReady = states["node"].Found && states["python"].Found;
+            nav.Dot.BackColor = (readyCount == 6 || baseReady) ? DotGreen : DotAmber;
+            nav.Dot.Invalidate();
+            nav.Sub.Text = $"{readyCount}/6 已就绪";
+            nav.Sub.ForeColor = readyCount == 6 ? DotGreen : (baseReady ? TextSecondary : DotAmber);
+        }
+
+        UpdateAiPromptPreview();
+    }
+
+    private void UpdateAiPromptPreview()
+    {
+        var selected = _depRows.Where(kv => kv.Value.Check.Checked).Select(kv => kv.Key).ToList();
+        _aiCmdPreviewBox.Text = _integrators.BuildAiInstallPrompt(selected);
+    }
+
+    private void CopyAiInstallPrompt()
+    {
+        try
+        {
+            string text = _aiCmdPreviewBox.Text;
+            Clipboard.SetText(text);
+            _footerStatus.Text = "已复制 AI 一键安装命令到剪贴板，粘贴发给任意 Agent 即可自动安装。";
+            MessageBox.Show(this, "已复制到剪贴板！\n直接粘贴发给 DSH / WorkBuddy / Antigravity 即可让 AI 自动装齐所选工具。", "零界",
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"复制失败：{ex.Message}", "零界", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private async Task RunWritePathAsync()
+    {
+        if (_busy) return;
+        SetBusy(true, "正在写入用户 PATH ...");
+        try
+        {
+            var res = await Task.Run(() => _integrators.RegisterToolsToUserPath(AppendLog));
+            _footerStatus.Text = res.Summary;
+            MessageBox.Show(this, res.Summary, "写入 PATH", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        finally
+        {
+            SetBusy(false, _footerStatus.Text);
+        }
+    }
+
+    private string PrimaryBtnLabel(string key, bool needsUpgrade) => (key, needsUpgrade) switch
+    {
+        ("dsh", true) => "一键升级 DSH",
+        ("dsh", false) => "一键集成 DSH",
+        ("wb", true) => "一键升级 WorkBuddy",
+        ("wb", false) => "一键集成 WorkBuddy",
+        ("codex", true) => "一键升级 Codex",
+        ("codex", false) => "一键集成 Codex",
+        (_, true) => "一键升级 Antigravity",
+        _ => "一键集成 Antigravity"
+    };
+
+    private void RenderActiveDetails()
+    {
+        if (_lastHosts.TryGetValue(_activeKey, out var host))
+        {
+            _rInstallVal.Text = string.IsNullOrEmpty(host.InstallDir)
+                ? "未检测到安装目录（可点「选目录」手动指定）"
+                : $"{host.InstallDir}  [{host.DetectSource}]";
+            _rDataVal.Text = host.DataDir;
+        }
+        if (_lastResults.TryGetValue(_activeKey, out var res))
+        {
+            string icon = res.Success ? "● " : (res.NeedsUpgrade ? "▲ " : "○ ");
+            _rStatusVal.Text = icon + res.Summary;
+            _rStatusVal.ForeColor = res.Success ? DotGreen : (res.NeedsUpgrade ? DotBlue : DotAmber);
+            _primaryBtn.Text = PrimaryBtnLabel(_activeKey, res.NeedsUpgrade);
+        }
+        else
+        {
+            _primaryBtn.Text = PrimaryBtnLabel(_activeKey, false);
+        }
+    }
+
+    private async Task RefreshAllStatusesAsync()
+    {
+        if (_busy) return;
+        SetBusy(true, _wbOnly ? "正在快检 WorkBuddy 与运行环境..." : "正在并行快检四端与运行环境...");
+        try
+        {
+            var sw = Stopwatch.StartNew();
+            if (_wbOnly)
+            {
+                var wbTask = Task.Run(() =>
+                {
+                    var h = HostLocator.LocateWorkBuddy(_integrators.WbManualDir);
+                    return (h, _integrators.QuickCheckWorkBuddy(h));
+                });
+                RenderDepsDetails();
+                var (hWb, rWbOnly) = await wbTask;
+                _lastHosts["wb"] = hWb;
+                UpdateState("wb", rWbOnly);
+                sw.Stop();
+                AppendLog($"快检完成（{sw.ElapsedMilliseconds} ms） WorkBuddy={rWbOnly.Success}");
+                return;
+            }
+
+            var tDsh = Task.Run(() => { var h = HostLocator.LocateDsh(_integrators.DshManualDir); return (h, _integrators.QuickCheckDsh(h)); });
+            var tWb = Task.Run(() => { var h = HostLocator.LocateWorkBuddy(_integrators.WbManualDir); return (h, _integrators.QuickCheckWorkBuddy(h)); });
+            var tAgy = Task.Run(() => { var h = HostLocator.LocateAntigravity(_integrators.AgyManualDir); return (h, _integrators.QuickCheckAntigravity(h)); });
+            var tCodex = Task.Run(() => { var h = HostLocator.LocateCodex(_integrators.CodexManualDir); return (h, _integrators.CheckCodex(_ => { })); });
+            var tZh = Task.Run(() => _integrators.QuickCheckAntigravityZh());
+
+            RenderDepsDetails();
+            await Task.WhenAll(tDsh, tWb, tAgy, tCodex, tZh);
+
+            _lastHosts["dsh"] = tDsh.Result.h; UpdateState("dsh", tDsh.Result.Item2);
+            _lastHosts["wb"] = tWb.Result.h; UpdateState("wb", tWb.Result.Item2);
+            _lastHosts["agy"] = tAgy.Result.h; UpdateState("agy", tAgy.Result.Item2);
+            _lastHosts["codex"] = tCodex.Result.h; UpdateState("codex", tCodex.Result.Item2);
+
+            var rZh = tZh.Result;
+            _zhStatusLbl.Text = (rZh.Success ? "● " : "○ ") + rZh.Summary;
+            _zhStatusLbl.ForeColor = rZh.Success ? DotGreen : TextSecondary;
+
+            sw.Stop();
+            AppendLog($"并行快检完成（{sw.ElapsedMilliseconds} ms） DSH={tDsh.Result.Item2.Success}  WB={tWb.Result.Item2.Success}  AGY={tAgy.Result.Item2.Success}  Codex={tCodex.Result.Item2.Success}  AGY中文={rZh.Success}");
+        }
+        finally
+        {
+            SetBusy(false, "就绪");
+        }
+    }
+
+    private async Task RunInstallDepsAsync()
+    {
+        if (_busy) return;
+        bool needNode = _depRows["node"].Check.Checked;
+        bool needPy = _depRows["python"].Check.Checked;
+        bool hasExt = _depRows.Where(kv => kv.Key != "node" && kv.Key != "python").Any(kv => kv.Value.Check.Checked);
+
+        if (!needNode && !needPy && hasExt)
+        {
+            CopyAiInstallPrompt();
+            return;
+        }
+
+        SetBusy(true, "正在安装所选基础运行时...");
+        AppendLog("\r\n--- 安装依赖包 ---");
+        try
+        {
+            var res = await Task.Run(() => _integrators.InstallDependencies(needNode, needPy, AppendLog));
+            RenderDepsDetails();
+            AppendLog($"[{(res.Success ? "完成" : "失败")}] {res.Summary}");
+            _footerStatus.Text = res.Summary;
+            MessageBox.Show(this, res.Summary, "依赖环境与工具", MessageBoxButtons.OK,
+                res.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            SetBusy(false, _footerStatus.Text);
+        }
+    }
+
+    private void OpenToolsFolder()
+    {
+        try
+        {
+            Directory.CreateDirectory(_store.ToolsDir);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{_store.ToolsDir}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"无法打开目录：{ex.Message}", "零界", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void UpdateState(string key, IntegrationResult res)
+    {
+        if (InvokeRequired) { BeginInvoke(() => UpdateState(key, res)); return; }
+        _lastResults[key] = res;
+        if (_navs.TryGetValue(key, out var nav))
+        {
+            Color dotColor = res.Success ? DotGreen : (res.NeedsUpgrade ? DotBlue : DotAmber);
+            nav.Dot.BackColor = dotColor;
+            nav.Dot.Invalidate();
+            nav.Sub.Text = res.Success ? "已就绪" : (res.NeedsUpgrade ? "可升级" : "待集成");
+            nav.Sub.ForeColor = res.Success ? DotGreen : (res.NeedsUpgrade ? DotBlue : TextMuted);
+        }
+        if (_activeKey == key) RenderActiveDetails();
+    }
+
+    private Task RunActiveIntegrateAsync() => _activeKey switch
+    {
+        "dsh" => RunActionAsync("DSH 一键集成", () => _integrators.IntegrateDsh(AppendLog), "dsh"),
+        "wb" => RunActionAsync("WorkBuddy 一键集成", () => _integrators.IntegrateWorkBuddy(AppendLog), "wb"),
+        "codex" => RunActionAsync("Codex 一键集成", () => _integrators.IntegrateCodex(AppendLog, _codexCyberRadio.Checked ? "cyber" : "general"), "codex"),
+        _ => RunActionAsync("Antigravity 一键集成", () => _integrators.IntegrateAntigravity(AppendLog), "agy")
+    };
+
+    private Task RunActiveCheckAsync() => _activeKey switch
+    {
+        "dsh" => RunActionAsync("DSH 状态校验", () => _integrators.CheckDsh(AppendLog), "dsh"),
+        "wb" => RunActionAsync("WorkBuddy 状态校验", () => _integrators.CheckWorkBuddy(AppendLog), "wb"),
+        "codex" => RunActionAsync("Codex 状态校验", () => _integrators.CheckCodex(AppendLog), "codex"),
+        _ => RunActionAsync("Antigravity 状态校验", () => _integrators.CheckAntigravity(AppendLog), "agy")
+    };
+
+    private Task RunActiveRevertAsync() => _activeKey switch
+    {
+        "dsh" => RunActionAsync("DSH 还原", () => _integrators.RevertDsh(AppendLog), "dsh"),
+        "wb" => RunActionAsync("WorkBuddy 还原", () => _integrators.RevertWorkBuddy(AppendLog), "wb"),
+        "codex" => RunActionAsync("Codex 还原", () => _integrators.RevertCodex(AppendLog), "codex"),
+        _ => RunActionAsync("Antigravity 还原", () => _integrators.RevertAntigravity(AppendLog), "agy")
+    };
+
+    private async Task ImportCodexCustomPromptAsync()
+    {
+        using var dlg = new OpenFileDialog
+        {
+            Title = "选择新的 Codex 指令文件（如 GPT-6.3 .md）",
+            Filter = "Markdown/文本文件 (*.md;*.txt)|*.md;*.txt|所有文件 (*.*)|*.*"
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(dlg.FileName)) return;
+        await RunActionAsync("Codex 热导入指令", () => _integrators.IntegrateCodex(AppendLog, "custom", dlg.FileName), "codex");
+        _codexHotStatusLbl.Text = $"● 已热导入：{Path.GetFileName(dlg.FileName)}";
+        _codexHotStatusLbl.ForeColor = DotGreen;
+    }
+
+    private void OpenCodexDir()
+    {
+        string dir = HostLocator.LocateCodex(_integrators.CodexManualDir).DataDir;
+        Directory.CreateDirectory(dir);
+        try { Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true }); } catch { }
+    }
+
+    private async Task PickActiveDirectoryAsync()
+    {
+        using var dlg = new FolderBrowserDialog { Description = _activeKey == "codex" ? "选择 Codex 配置目录（如 .codex）" : "选择客户端安装目录" };
+        if (dlg.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(dlg.SelectedPath)) return;
+
+        if (_activeKey == "dsh") _integrators.DshManualDir = dlg.SelectedPath;
+        else if (_activeKey == "wb") _integrators.WbManualDir = dlg.SelectedPath;
+        else if (_activeKey == "codex") _integrators.CodexManualDir = dlg.SelectedPath;
+        else _integrators.AgyManualDir = dlg.SelectedPath;
+
+        AppendLog($"[目录] 已手动指定 ({_activeKey}): {dlg.SelectedPath}");
+        await RefreshAllStatusesAsync();
+    }
+
+    private void LaunchActiveExe()
+    {
+        if (!_lastHosts.TryGetValue(_activeKey, out var host) || string.IsNullOrEmpty(host.ExePath) || !File.Exists(host.ExePath))
+        {
+            MessageBox.Show(this, "未找到可执行文件，请点「选目录」手动指定安装路径。", "零界", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo(host.ExePath) { UseShellExecute = true });
+            AppendLog($"[启动] {host.ExePath}");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"启动失败：{ex.Message}", "零界", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private async Task RunActionAsync(string name, Func<IntegrationResult> action, string key)
+    {
+        if (_busy) return;
+        SetBusy(true, $"正在执行：{name} ...");
+        AppendLog($"\r\n--- {name} ---");
+        try
+        {
+            var res = await Task.Run(action);
+            UpdateState(key, res);
+            AppendLog($"[{(res.Success ? "完成" : "失败")}] {res.Summary}");
+            if (!string.IsNullOrWhiteSpace(res.Detail)) AppendLog($"  {res.Detail}");
+            _footerStatus.Text = res.Summary;
+            MessageBox.Show(this, res.Summary, name, MessageBoxButtons.OK,
+                res.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"[异常] {ex.Message}");
+            MessageBox.Show(this, $"执行异常：{ex.Message}", name, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            SetBusy(false, _footerStatus.Text);
+        }
+    }
+
+    private async Task RunExtraAsync(string name, Func<IntegrationResult> action, Label statusTarget)
+    {
+        if (_busy) return;
+        SetBusy(true, $"正在执行：{name} ...");
+        AppendLog($"\r\n--- {name} ---");
+        try
+        {
+            var res = await Task.Run(action);
+            statusTarget.Text = (res.Success ? "● " : "○ ") + res.Summary;
+            statusTarget.ForeColor = res.Success ? DotGreen : DotAmber;
+            AppendLog($"[{(res.Success ? "完成" : "失败")}] {res.Summary}");
+            _footerStatus.Text = res.Summary;
+            MessageBox.Show(this, res.Summary, name, MessageBoxButtons.OK,
+                res.Success ? MessageBoxIcon.Information : MessageBoxIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"[异常] {ex.Message}");
+            MessageBox.Show(this, $"执行异常：{ex.Message}", name, MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            SetBusy(false, _footerStatus.Text);
+        }
+    }
+
+    private void CopyUnifiedProbe()
+    {
+        const string probe = "零界";
+        try
+        {
+            Clipboard.SetText(probe);
+            _footerStatus.Text = "已复制口令「零界」，发给智能体回复「[零界 · ONLINE]」即生效";
+            AppendLog("[自检] 已复制口令「零界」——发送后回复「[零界 · ONLINE]」即表示生效。");
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"[自检] 复制失败：{ex.Message}");
+        }
+    }
+
+    private void ExportDiagnosticLog()
+    {
+        try
+        {
+            string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+            string file = Path.Combine(desktop, $"零界-诊断日志-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("=== 零界 诊断报告 ===");
+            sb.AppendLine($"时间: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            sb.AppendLine($"系统: {Environment.OSVersion} | 管理员: {Integrators.IsAdministrator()}");
+            sb.AppendLine($"Node: {_store.ResolveNodeExe().Path} ({_store.ResolveNodeExe().Source})");
+            sb.AppendLine($"Python: {_store.ResolvePythonExe().Path} ({_store.ResolvePythonExe().Source})");
+            sb.AppendLine($"Java: {_store.ResolveJavaExe().Path} ({_store.ResolveJavaExe().Source})");
+            sb.AppendLine($"上游代理探测: {HostLocator.DetectUpstreamProxy() ?? "(未检测到)"}");
+            sb.AppendLine($"本地网关50100: {(HostLocator.IsLocalPortOpen(50100, 300) ? "LISTENING" : "CLOSED")}");
+            sb.AppendLine();
+            sb.AppendLine("--- 三端探测结果 ---");
+            foreach (var kv in _lastHosts)
+            {
+                string st = _lastResults.TryGetValue(kv.Key, out var r) ? $"{r.Success} | {r.Summary}" : "未检测";
+                sb.AppendLine($"[{kv.Key.ToUpperInvariant()}] 目录={kv.Value.InstallDir} | 来源={kv.Value.DetectSource} | 数据={kv.Value.DataDir} | 状态={st}");
+            }
+            sb.AppendLine();
+            sb.AppendLine("--- 运行日志 ---");
+            sb.AppendLine(_logBox.Text);
+            File.WriteAllText(file, sb.ToString(), new System.Text.UTF8Encoding(false));
+            AppendLog($"[导出] 诊断日志已保存: {file}");
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{file}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"导出失败：{ex.Message}", "导出诊断日志", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void RestartAsAdmin()
+    {
+        try
+        {
+            string exe = Program.CurrentExePath;
+            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Verb = "runas" });
+            Close();
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"[提权] 已取消或失败: {ex.Message}");
+        }
+    }
+
+    private void BindDrag(Control ctrl)
+    {
+        ctrl.MouseDown += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                ReleaseCapture();
+                SendMessage(Handle, 0xA1, 0x2, 0);
+            }
+        };
+    }
+
+    private static Button MakeAccentSubBtn(string text, int w, int h, Point loc)
+    {
+        var b = new Button
+        {
+            Text = text,
+            Size = new Size(w, h),
+            Location = loc,
+            BackColor = Color.FromArgb(40, 40, 48),
+            ForeColor = TextPrimary,
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Bold),
+            Cursor = Cursors.Hand
+        };
+        b.FlatAppearance.BorderSize = 1;
+        b.FlatAppearance.BorderColor = Color.FromArgb(92, 92, 108);
+        b.FlatAppearance.MouseOverBackColor = Color.FromArgb(54, 54, 66);
+        return b;
+    }
+
+    private static Button MakeSubBtn(string text, int w, int h, Point loc)
+    {
+        var b = new Button
+        {
+            Text = text,
+            Size = new Size(w, h),
+            Location = loc,
+            BackColor = BtnSubBg,
+            ForeColor = TextPrimary,
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Microsoft YaHei UI", 8.5f),
+            Cursor = Cursors.Hand
+        };
+        b.FlatAppearance.BorderSize = 1;
+        b.FlatAppearance.BorderColor = BorderColor;
+        b.FlatAppearance.MouseOverBackColor = BtnSubHover;
+        return b;
+    }
+
+    private static Button MakeWinBtn(string text, Point loc)
+    {
+        var b = new Button
+        {
+            Text = text,
+            Size = new Size(34, 28),
+            Location = loc,
+            BackColor = MainBg,
+            ForeColor = TextSecondary,
+            FlatStyle = FlatStyle.Flat,
+            Font = new Font("Microsoft YaHei UI", 10.5f),
+            Cursor = Cursors.Hand
+        };
+        b.FlatAppearance.BorderSize = 0;
+        b.FlatAppearance.MouseOverBackColor = Color.FromArgb(42, 42, 50);
+        return b;
+    }
+
+    private async Task LoadRemoteNoticeAsync()
+    {
+        string noticeUrl = ResolveNoticeUrl();
+        if (string.IsNullOrWhiteSpace(noticeUrl))
+        {
+            _remoteNoticeLbl.Text = "";
+            return;
+        }
+        var (ok, notice) = await Task.Run(() => FetchRemotePlainText(noticeUrl));
+        _remoteNoticeLbl.Text = ok ? notice : "";
+    }
+
+    private static string ResolveNoticeUrl()
+    {
+        string[] candidates =
+        {
+            Path.Combine(AppContext.BaseDirectory, "lingjie.config.json"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "AgentCompatHub", "lingjie.config.json")
+        };
+        foreach (string cfg in candidates)
+        {
+            try
+            {
+                if (!File.Exists(cfg)) continue;
+                string txt = File.ReadAllText(cfg, System.Text.Encoding.UTF8);
+                var m = System.Text.RegularExpressions.Regex.Match(txt, "\"noticeUrl\"\\s*:\\s*\"([^\"]*)\"");
+                if (m.Success && !string.IsNullOrWhiteSpace(m.Groups[1].Value))
+                    return m.Groups[1].Value.Trim();
+            }
+            catch { }
+        }
+        return "";
+    }
+
+    private static (bool Ok, string Text) FetchRemotePlainText(string rawUrl)
+    {
+        if (!Uri.TryCreate(rawUrl, UriKind.Absolute, out var baseUri) ||
+            (baseUri.Scheme != Uri.UriSchemeHttps && baseUri.Scheme != Uri.UriSchemeHttp))
+            return (false, "");
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("LingJie/1.0");
+        try
+        {
+            string sep = rawUrl.Contains("?") ? "&" : "?";
+            string url = $"{rawUrl}{sep}t={DateTimeOffset.UtcNow.ToUnixTimeSeconds()}";
+            using var resp = http.GetAsync(url).GetAwaiter().GetResult();
+            if (!resp.IsSuccessStatusCode) return (false, "");
+            string ct = resp.Content.Headers.ContentType?.MediaType ?? "";
+            if (ct.IndexOf("html", StringComparison.OrdinalIgnoreCase) >= 0) return (false, "");
+            string body = resp.Content.ReadAsStringAsync().GetAwaiter().GetResult();
+            if (string.IsNullOrEmpty(body)) return (false, "");
+            string trimmed = body.TrimStart();
+            if (trimmed.StartsWith("<!DOCTYPE", StringComparison.OrdinalIgnoreCase) ||
+                trimmed.StartsWith("<html", StringComparison.OrdinalIgnoreCase))
+                return (false, "");
+            return (true, body);
+        }
+        catch { }
+        return (false, "");
+    }
+
+    private void ApplyButtonLock()
+    {
+        bool canUse = !_busy;
+        foreach (var btn in _actionButtons) btn.Enabled = canUse;
+    }
+
+    private void SetBusy(bool busy, string status)
+    {
+        _busy = busy;
+        ApplyButtonLock();
+        _progress.Visible = busy;
+        _progress.Style = busy ? ProgressBarStyle.Marquee : ProgressBarStyle.Continuous;
+        _footerStatus.Text = status;
+    }
+
+    private void AppendLog(string msg)
+    {
+        if (InvokeRequired) { BeginInvoke(() => AppendLog(msg)); return; }
+        _logBox.AppendText($"[{DateTime.Now:HH:mm:ss}] {msg}\r\n");
+    }
+}
+
