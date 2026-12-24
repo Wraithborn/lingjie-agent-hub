@@ -59,13 +59,10 @@
 
 ### 步骤
 ```powershell
-# 1. 复制统一配置模板（可选，按需填写公告接口与端口）
-Copy-Item lingjie.config.example.json lingjie.config.json
-
-# 2. 编译 WinForms 外壳
+# 1. 编译 WinForms 外壳
 dotnet publish src/AgentCompatHub/AgentCompatHub.csproj -c Release -o dist/base-net48 --nologo
 
-# 3. 执行打包与本地校验
+# 2. 执行打包与本地校验
 node build-all.mjs
 ```
 
