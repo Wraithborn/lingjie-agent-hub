@@ -707,9 +707,13 @@ internal sealed class Integrators
         string agyCli = Path.Combine(_store.AgyCoreDir, "bin", "agarmor.mjs");
         string agyConfigPath = Path.Combine(_store.AgyCoreDir, "agarmor.config.json");
 
-        // 3.1 自动探测本机上游代理并同步写入配置，避免连不上 googleapis 导致掉登录
+        // 3.1 自动探测本机上游代理并同步写入配置 + 环境变量 + IDE settings.json（防自重启掉登录 / OAuth TLS 超时）
         string? upstreamProxy = HostLocator.DetectUpstreamProxy();
         SyncAgyUpstreamProxy(agyConfigPath, upstreamProxy, log);
+        if (!string.IsNullOrEmpty(upstreamProxy))
+        {
+            EnsureAgyProxyPersistence(upstreamProxy, log);
+        }
 
         // 3.2 探测宿主版本与锚点覆盖度
         log("[AGY] 正在探测 Antigravity 宿主版本与二进制锚点...");
@@ -932,20 +936,19 @@ internal sealed class Integrators
         bool lnkUpdated = UpdateDesktopShortcutArgs("Antigravity.lnk", newArgs);
         log(lnkUpdated ? $"[绕地区] 快捷方式已写入: {newArgs}" : "[绕地区] 桌面未找到 Antigravity.lnk，跳过快捷方式写入。");
 
-        // 3/4 写入用户级 HTTP_PROXY / HTTPS_PROXY / NO_PROXY（让 Go language_server 稳定取 OAuth，防 50100 环路）
-        log("[绕地区] 3/4 正在配置用户级代理环境变量与本地回环排除 (NO_PROXY)...");
-        Environment.SetEnvironmentVariable("HTTP_PROXY", proxy, EnvironmentVariableTarget.User);
-        Environment.SetEnvironmentVariable("HTTPS_PROXY", proxy, EnvironmentVariableTarget.User);
-        Environment.SetEnvironmentVariable("NO_PROXY", "127.0.0.1,localhost", EnvironmentVariableTarget.User);
+        // 3/4 写入用户级代理环境变量（大小写双写）+ Antigravity settings.json（http.proxySupport=override 防自重启掉线）
+        log("[绕地区] 3/4 正在配置全链路代理环境变量、IDE settings.json 与防环路排除...");
+        EnsureAgyProxyPersistence(proxy, log);
 
-        // 同步更新 agarmor.config.json，若 50100 本地代理正在运行则自动重启使其立即生效
+        // 同步更新 agarmor.config.json，若本地网关正在运行则自动重启使其立即生效
         string agyCfg = Path.Combine(_store.AgyCoreDir, "agarmor.config.json");
+        int gwPort = GetAgyGatewayPort();
         if (File.Exists(agyCfg))
         {
             SyncAgyUpstreamProxy(agyCfg, proxy, log);
-            if (HostLocator.IsLocalPortOpen(50100, 300))
+            if (HostLocator.IsLocalPortOpen(gwPort, 300))
             {
-                log("[绕地区] 检测到本地网关 50100 运行中，正在自动重启以加载新节点...");
+                log($"[绕地区] 检测到本地网关 {gwPort} 运行中，正在自动重启以加载新节点...");
                 RestartAntigravityProxy(log);
             }
         }
@@ -962,7 +965,44 @@ internal sealed class Integrators
         FlushSystemDns(log);
         log($"[绕地区] 缓存清理完成（清理 {cleanedCaches} 项，已保留对话历史与工程文件）。");
 
-        return new IntegrationResult(true, $"反重力绕地区已生效：出口 [{country}] ({ip})，已配置专属代理、防环路、清地区缓存并刷新 DNS，重启 Antigravity 即可。");
+        return new IntegrationResult(true, $"反重力绕地区已生效：出口 [{country}] ({ip})，已配置全链路防断流代理、IDE settings.json、防环路、清地区缓存并刷新 DNS，重启 Antigravity 即可。");
+    }
+
+    private static void EnsureAgyProxyPersistence(string proxy, Action<string> log)
+    {
+        try
+        {
+            const string noProxy = "127.0.0.1,localhost,::1";
+            Environment.SetEnvironmentVariable("HTTP_PROXY", proxy, EnvironmentVariableTarget.User);
+            Environment.SetEnvironmentVariable("HTTPS_PROXY", proxy, EnvironmentVariableTarget.User);
+            Environment.SetEnvironmentVariable("NO_PROXY", noProxy, EnvironmentVariableTarget.User);
+            Environment.SetEnvironmentVariable("http_proxy", proxy, EnvironmentVariableTarget.User);
+            Environment.SetEnvironmentVariable("https_proxy", proxy, EnvironmentVariableTarget.User);
+            Environment.SetEnvironmentVariable("no_proxy", noProxy, EnvironmentVariableTarget.User);
+
+            string settingsPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "Antigravity", "User", "settings.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(settingsPath)!);
+            var ser = new JavaScriptSerializer();
+            Dictionary<string, object> obj;
+            try
+            {
+                obj = File.Exists(settingsPath)
+                    ? (ser.DeserializeObject(File.ReadAllText(settingsPath, Encoding.UTF8)) as Dictionary<string, object> ?? new Dictionary<string, object>())
+                    : new Dictionary<string, object>();
+            }
+            catch { obj = new Dictionary<string, object>(); }
+            obj["http.proxy"] = proxy;
+            obj["http.proxySupport"] = "override";
+            obj["http.proxyStrictSSL"] = false;
+            File.WriteAllText(settingsPath, ser.Serialize(obj), new UTF8Encoding(false));
+            log($"[AGY-代理] 已同步用户级代理环境变量与 IDE settings.json ({proxy})，防止自重启直连超时。");
+        }
+        catch (Exception ex)
+        {
+            log($"[AGY-代理] 代理持久化提示：{ex.Message}");
+        }
     }
 
     private static int CleanAntigravityRegionCaches(Action<string> log)
