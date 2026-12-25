@@ -1,0 +1,42 @@
+# Build outputs & binaries
+dist/
+_cache/
+promo/
+ui-preview/
+ui-preview-deps/
+**/bin/
+**/obj/
+*.exe
+*.dll
+*.pdb
+*.zip
+*.lzma
+*.asar
+
+# Local staging / upstream snapshots
+staging/
+_ql_raw/
+_up_raw/
+_agy_prof/
+**/__pycache__/
+*.pyc
+node_modules/
+
+# Secrets & local certificates
+*.pfx
+*.p12
+*.snk
+*.key
+*.pem
+lingjie.config.json
+local.env
+local-gate.json
+upstream-tracker.json
+
+# OS & editor files
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+*.log

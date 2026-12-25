@@ -1,0 +1,30 @@
+{
+  "app": {
+    "name": "零界",
+    "version": "1.2.4",
+    "noticeUrl": "",
+    "noticeFallbackEmpty": true
+  },
+  "timeouts": {
+    "dshPatchMs": 120000,
+    "wbVerifyMs": 90000,
+    "agyProbeMs": 90000,
+    "agyVerifyMs": 90000
+  },
+  "antigravity": {
+    "gatewayPort": 50100,
+    "upstreamProxy": "auto",
+    "proxyProbePorts": [7890, 7897, 10808, 10809, 1080, 2080, 12334, 17890],
+    "noProxy": "localhost,127.0.0.1,::1",
+    "badgeEnabled": false,
+    "watermarkEnabled": false
+  },
+  "workbuddy": {
+    "requireClosed": true,
+    "clearReadOnly": true
+  },
+  "codex": {
+    "defaultPreset": "general",
+    "enableHooks": true
+  }
+}
