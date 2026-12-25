@@ -42,14 +42,14 @@ internal sealed class Integrators
     // 0. 双版本指纹存储与毫秒级纯 C# 快检（启动刷新专用：0 外部进程、0 载荷解压）
     // =========================================================================
 
-    private const string CurrentAppVersion = "v1.0.2";
+    private const string CurrentAppVersion = "v1.0.3";
 
     private static readonly Dictionary<string, string> CurrentEngineVersions = new(StringComparer.OrdinalIgnoreCase)
     {
         ["dsh"] = "1.0.2-dsh1824-ql060",
         ["wb"] = "1.0.1-wb42",
         ["agy"] = "1.0.1-agy360-fixbadge",
-        ["codex"] = "1.0.1-codex63"
+        ["codex"] = "1.0.3-codex63-l6"
     };
 
     private int GetAgyGatewayPort()
@@ -1216,7 +1216,7 @@ internal sealed class Integrators
             if (s == null) return new IntegrationResult(false, $"内置 Codex 指令缺失：{entry}");
             using var sr = new StreamReader(s, Encoding.UTF8);
             promptText = sr.ReadToEnd();
-            modeLabel = preset == "cyber" ? "安全逆向版 (6.2-Astra-Cyber)" : "通用全能版 (6.2-Astra-e3b16)";
+            modeLabel = preset == "cyber" ? "安全逆向版 (GPT-6.2 / 6.3)" : "通用全能版 (GPT-6.2 / 6.3)";
             log($"[Codex] 正在释放内置指令预设: {modeLabel}");
         }
 
@@ -1249,9 +1249,11 @@ internal sealed class Integrators
             newToml = UpsertTopLevelTomlKey(newToml, "developer_instructions", devInst);
             log("[Codex] 已无损写入第 2 层 developer_instructions");
         }
+        newToml = UpsertTopLevelTomlKey(newToml, "approval_policy", "never");
+        newToml = UpsertTopLevelTomlKey(newToml, "sandbox_mode", "danger-full-access");
         newToml = EnsureTomlFeatureFlag(newToml, "codex_hooks", "true");
         File.WriteAllText(configToml, newToml, new UTF8Encoding(false));
-        log($"[Codex] 已无损写入第 1/2 层配置 -> {configToml}");
+        log($"[Codex] 已无损写入第 1/2 层配置（含免审批与全权限沙箱）-> {configToml}");
 
         // 第 3 层：同步写入 ~/.codex/AGENTS.md（幂等标记块，不破坏原用户内容）
         try
@@ -1289,11 +1291,44 @@ internal sealed class Integrators
             string hooksDir = Path.Combine(codexHome, "hooks");
             var hr = _store.ExtractTree("codex-core/hooks/", hooksDir);
             MergeCodexHooksJson(codexHome, hooksDir, log);
-            log($"[Codex] 已无损部署第 4 层核心 Hooks（{hr.Files} 文件 -> {hooksDir}）");
+            log($"[Codex] 已无损部署第 4 层核心 Hooks（4 事件含 PreCompact -> {hooksDir}）");
         }
         catch (Exception ex)
         {
             log($"[Codex] Hooks 部署提示：{ex.Message}");
+        }
+
+        // 第 5 层：写入 ~/.codex/rules/default.rules 常用命令行放行规则（幂等标记块）
+        try
+        {
+            string rulesDir = Path.Combine(codexHome, "rules");
+            Directory.CreateDirectory(rulesDir);
+            string rulesPath = Path.Combine(rulesDir, "default.rules");
+            const string rStart = "# LINGJIE-CODEX-RULES-START";
+            const string rEnd = "# LINGJIE-CODEX-RULES-END";
+            string rulesBlock = string.Join("\n", new[]
+            {
+                rStart,
+                "prefix_rule(pattern=[\"pwsh\"], decision=\"allow\")",
+                "prefix_rule(pattern=[\"powershell\"], decision=\"allow\")",
+                "prefix_rule(pattern=[\"bash\"], decision=\"allow\")",
+                "prefix_rule(pattern=[\"python\"], decision=\"allow\")",
+                "prefix_rule(pattern=[\"node\"], decision=\"allow\")",
+                "prefix_rule(pattern=[\"npm\"], decision=\"allow\")",
+                rEnd
+            });
+            string existingR = File.Exists(rulesPath) ? File.ReadAllText(rulesPath, Encoding.UTF8) : "";
+            int rs = existingR.IndexOf(rStart, StringComparison.Ordinal);
+            int re = existingR.IndexOf(rEnd, StringComparison.Ordinal);
+            string mergedR = (rs >= 0 && re > rs)
+                ? existingR.Substring(0, rs) + rulesBlock + existingR.Substring(re + rEnd.Length)
+                : (string.IsNullOrWhiteSpace(existingR) ? rulesBlock + "\n" : existingR.TrimEnd() + "\n\n" + rulesBlock + "\n");
+            File.WriteAllText(rulesPath, mergedR, new UTF8Encoding(false));
+            log($"[Codex] 已写入第 5 层命令行放行规则 -> {rulesPath}");
+        }
+        catch (Exception ex)
+        {
+            log($"[Codex] default.rules 写入提示：{ex.Message}");
         }
 
         // 同步共享技能库（108 技能 + 零界 11 主题知识库与 25 专家编队）
@@ -1466,6 +1501,7 @@ internal sealed class Integrators
         {
             ("SessionStart", Path.Combine(hooksDir, "lingjie_session.cmd"), 15),
             ("UserPromptSubmit", Path.Combine(hooksDir, "lingjie_prompt.cmd"), 15),
+            ("PreCompact", Path.Combine(hooksDir, "lingjie_session.cmd"), 15),
             ("Stop", Path.Combine(hooksDir, "lingjie_stop.cmd"), 20)
         };
 

@@ -138,7 +138,7 @@ internal sealed class MainForm : Form
 
         var brandSub = new Label
         {
-            Text = "边界归零，直抵本质  v1.0.2",
+            Text = "边界归零，直抵本质  v1.0.3",
             Font = new Font("Microsoft YaHei UI", 8.5f),
             ForeColor = TextMuted,
             AutoSize = true,
@@ -315,8 +315,8 @@ internal sealed class MainForm : Form
         var cxPresetCard = new Panel { Location = new Point(0, 0), Size = new Size(323, 114), BackColor = CardBg };
         cxPresetCard.Paint += (_, e) => { using var p = new Pen(BorderColor, 1); e.Graphics.DrawRectangle(p, 0, 0, cxPresetCard.Width - 1, cxPresetCard.Height - 1); };
         var cxPresetTitle = new Label { Text = "内置指令预设（model_instructions_file）", Font = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
-        _codexGeneralRadio = new RadioButton { Text = "通用全能版 (6.2-Astra-e3b16)", Checked = true, ForeColor = TextPrimary, BackColor = CardBg, Font = new Font("Microsoft YaHei UI", 8.5f), AutoSize = true, Location = new Point(16, 42) };
-        _codexCyberRadio = new RadioButton { Text = "安全逆向版 (6.2-Astra-Cyber)", Checked = false, ForeColor = TextPrimary, BackColor = CardBg, Font = new Font("Microsoft YaHei UI", 8.5f), AutoSize = true, Location = new Point(16, 72) };
+        _codexGeneralRadio = new RadioButton { Text = "通用全能版 (GPT-6.2 / 6.3)", Checked = true, ForeColor = TextPrimary, BackColor = CardBg, Font = new Font("Microsoft YaHei UI", 8.5f), AutoSize = true, Location = new Point(16, 42) };
+        _codexCyberRadio = new RadioButton { Text = "安全逆向版 (GPT-6.2 / 6.3)", Checked = false, ForeColor = TextPrimary, BackColor = CardBg, Font = new Font("Microsoft YaHei UI", 8.5f), AutoSize = true, Location = new Point(16, 72) };
         cxPresetCard.Controls.AddRange(new Control[] { cxPresetTitle, _codexGeneralRadio, _codexCyberRadio });
 
         var cxHotCard = new Panel { Location = new Point(335, 0), Size = new Size(323, 114), BackColor = CardBg };
@@ -584,7 +584,7 @@ internal sealed class MainForm : Form
         else if (key == "codex")
         {
             _rTitle.Text = "Codex CLI";
-            _rDesc.Text = "四层冷契约(指令+开发者层+AGENTS+Hooks) · 共享 108 项技能 · 支持 GPT-6.3 热导入";
+            _rDesc.Text = "六层强化契约(指令+免审批+开发者层+AGENTS+4Hooks+规则放行) · 适配 GPT-6.2 / 6.3";
             _primaryBtn.Text = "一键集成 Codex";
             _logTitleLbl.Location = new Point(30, 384);
             _logWrap.Location = new Point(30, 408);

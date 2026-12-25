@@ -14,7 +14,7 @@ const DSH_SEED = process.env.DSH_SEED || path.join(STAGING, 'dsh-seed')
 const BASE_EXE = path.join(ROOT, 'dist', 'base-net48', 'AgentCompatHub.exe')
 const ZIP_PATH = path.join(ROOT, 'dist', 'payload.zip')
 const LZMA_PATH = path.join(ROOT, 'dist', 'payload.zip.lzma')
-const APP_VERSION = '1.0.2'
+const APP_VERSION = '1.0.3'
 const OUT_EXE = path.join(ROOT, 'dist', '零界', `零界-v${APP_VERSION}.exe`)
 
 const MAGIC = 'ACHUB002'
