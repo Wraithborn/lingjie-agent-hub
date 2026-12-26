@@ -138,7 +138,7 @@ internal sealed class MainForm : Form
 
         var brandSub = new Label
         {
-            Text = "边界归零，直抵本质  v1.0.3",
+            Text = "边界归零，直抵本质  v1.0.4",
             Font = new Font("Microsoft YaHei UI", 8.5f),
             ForeColor = TextMuted,
             AutoSize = true,
