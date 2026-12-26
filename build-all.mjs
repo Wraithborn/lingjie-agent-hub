@@ -14,7 +14,7 @@ const DSH_SEED = process.env.DSH_SEED || path.join(STAGING, 'dsh-seed')
 const BASE_EXE = path.join(ROOT, 'dist', 'base-net48', 'AgentCompatHub.exe')
 const ZIP_PATH = path.join(ROOT, 'dist', 'payload.zip')
 const LZMA_PATH = path.join(ROOT, 'dist', 'payload.zip.lzma')
-const APP_VERSION = '1.0.4'
+const APP_VERSION = '1.0.5'
 const OUT_EXE = path.join(ROOT, 'dist', '零界', `零界-v${APP_VERSION}.exe`)
 
 const MAGIC = 'ACHUB002'
@@ -134,6 +134,9 @@ entries.push({
 
 // 5. DSH 插件包（跳过旧 README 与被品牌覆写的文件，换成原创品牌资源，并注入零界深度预设引擎）
 const brandOverrideMap = new Map([
+  ['dsh/plugin/index.js', path.join(STAGING, 'dsh-core', 'brand-override', 'index.js')],
+  ['dsh/plugin/lib/patches.js', path.join(STAGING, 'dsh-core', 'brand-override', 'patches.js')],
+  ['dsh/plugin/client.js', path.join(STAGING, 'dsh-core', 'brand-override', 'client.js')],
   ['dsh/plugin/icon.svg', path.join(STAGING, 'dsh-core', 'brand-override', 'icon.svg')],
   ['dsh/plugin/locale/zh.json', path.join(STAGING, 'dsh-core', 'brand-override', 'zh.json')],
   ['dsh/plugin/locale/en.json', path.join(STAGING, 'dsh-core', 'brand-override', 'en.json')],

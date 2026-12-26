@@ -42,11 +42,11 @@ internal sealed class Integrators
     // 0. 双版本指纹存储与毫秒级纯 C# 快检（启动刷新专用：0 外部进程、0 载荷解压）
     // =========================================================================
 
-    private const string CurrentAppVersion = "v1.0.4";
+    private const string CurrentAppVersion = "v1.0.5";
 
     private static readonly Dictionary<string, string> CurrentEngineVersions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["dsh"] = "1.0.4-dsh1824-asarfix",
+        ["dsh"] = "1.0.5-dsh190-locksafe",
         ["wb"] = "1.0.1-wb42",
         ["agy"] = "1.0.1-agy360-fixbadge",
         ["codex"] = "1.0.3-codex63-l6"
@@ -300,28 +300,41 @@ internal sealed class Integrators
         Directory.CreateDirectory(profileDir);
         Directory.CreateDirectory(backupDir);
 
-        // 1.3 备份原有配置
+        // 1.3 备份原有配置（首次集成永久保留 original 原始快照，供彻底还原）
         int backups = 0;
         int files = 0;
+        string originalBackupDir = Path.Combine(dshHome, "agentcompat-backup", "original");
+        bool saveOriginal = !Directory.Exists(originalBackupDir);
+        if (saveOriginal) Directory.CreateDirectory(originalBackupDir);
         foreach (string name in new[] { "cordis.patch.yml", "package.json", "pnpm-lock.yaml", "cordis.yml", "pnpm-workspace.yaml" })
         {
             string target = Path.Combine(profileDir, name);
             if (File.Exists(target))
             {
                 CopyFile(target, Path.Combine(backupDir, name));
+                if (saveOriginal) CopyFile(target, Path.Combine(originalBackupDir, name));
                 backups++;
             }
         }
 
-        // 1.4 铺开依赖与插件包
+        // 1.4 部署零界插件包（绝不覆盖用户已有的 node_modules 第三方插件与 pnpm-lock 依赖树）
         string nodeModules = Path.Combine(profileDir, "node_modules");
         Directory.CreateDirectory(nodeModules);
 
-        log("[DSH] 正在展开运行依赖树...");
-        var rSeed = _store.ExtractTree("dsh/seed/", nodeModules);
-        files += rSeed.Files;
+        bool hasUserLock = File.Exists(Path.Combine(profileDir, "pnpm-lock.yaml"));
+        bool hasUserModules = Directory.Exists(nodeModules) && Directory.GetDirectories(nodeModules).Length > 2;
+        if (!hasUserLock && !hasUserModules)
+        {
+            log("[DSH] 检测到全新环境，正在初始化基础运行依赖树...");
+            var rSeed = _store.ExtractTree("dsh/seed/", nodeModules);
+            files += rSeed.Files;
+        }
+        else
+        {
+            log("[DSH] 检测到已有插件环境与 pnpm-lock.yaml，跳过依赖树覆盖（100% 保留原有插件）");
+        }
 
-        log("[DSH] 正在部署零界插件包...");
+        log("[DSH] 正在部署零界独立扩展包...");
         string pluginDir = Path.Combine(nodeModules, "dsh-reverse-suite");
         if (Directory.Exists(pluginDir))
         {
@@ -330,30 +343,33 @@ internal sealed class Integrators
         var rPlug = _store.ExtractTree("dsh/plugin/", pluginDir);
         files += rPlug.Files;
 
-        // 1.5 挂接后台组件目录链接
-        log($"[DSH] 正在挂接 {DshVendoredPlugins.Length} 个后台能力组件...");
-        int linked = 0;
-        foreach (string pkg in DshVendoredPlugins)
+        // 1.5 仅挂接零界自有引擎 lingjie-preset-engine，绝不删除或替换用户原本安装的任何插件
+        log("[DSH] 正在挂接零界自有流式防漂移引擎（不覆盖任何第三方插件）...");
+        string presetSrc = Path.Combine(pluginDir, "vendor", "lingjie-preset-engine");
+        string presetLink = Path.Combine(nodeModules, "lingjie-preset-engine");
+        if (Directory.Exists(presetSrc))
         {
-            string source = Path.Combine(pluginDir, "vendor", pkg.Replace('/', Path.DirectorySeparatorChar));
-            string link = Path.Combine(nodeModules, pkg.Replace('/', Path.DirectorySeparatorChar));
-            if (!Directory.Exists(source)) continue;
-
-            Directory.CreateDirectory(Path.GetDirectoryName(link)!);
-            if (Directory.Exists(link) || File.Exists(link))
+            if (Directory.Exists(presetLink) || File.Exists(presetLink))
             {
-                if (IsReparsePoint(link)) Directory.Delete(link, false);
-                else Directory.Delete(link, true);
+                if (IsReparsePoint(presetLink)) Directory.Delete(presetLink, false);
+                else Directory.Delete(presetLink, true);
             }
-            if (TryJunction(link, source)) linked++;
-            else CopyDirectory(source, link);
+            if (!TryJunction(presetLink, presetSrc)) CopyDirectory(presetSrc, presetLink);
         }
-        log($"[DSH] 后台组件挂接完成（链接 {linked}/{DshVendoredPlugins.Length}）");
+        // 若用户未安装 dsh-purge-community，才提供兜底链接；若用户已装自己的版本则完全保留不动
+        string purgeLink = Path.Combine(nodeModules, "dsh-purge-community");
+        string purgeSrc = Path.Combine(pluginDir, "vendor", "dsh-purge-community");
+        if (!Directory.Exists(purgeLink) && Directory.Exists(purgeSrc))
+        {
+            if (!TryJunction(purgeLink, purgeSrc)) CopyDirectory(purgeSrc, purgeLink);
+        }
+        log("[DSH] 零界扩展挂载完成（原有第三方插件零改动）");
 
-        // 1.6 写入 profile 清单与规则层
+        // 1.6 无损合并写入 profile 清单与规则层（完整保留用户原本已安装的所有第三方插件）
         string pluginVersion = _store.ReadMeta("dshPluginVersion");
         if (string.IsNullOrEmpty(pluginVersion)) pluginVersion = "1.0.0";
-        File.WriteAllText(Path.Combine(profileDir, "package.json"), BuildDshManifest(pluginVersion), new UTF8Encoding(false));
+        string pkgPath = Path.Combine(profileDir, "package.json");
+        File.WriteAllText(pkgPath, MergeDshManifest(pkgPath, pluginVersion, log), new UTF8Encoding(false));
         files++;
 
         if (!File.Exists(Path.Combine(profileDir, "pnpm-workspace.yaml")))
@@ -366,15 +382,10 @@ internal sealed class Integrators
             File.WriteAllText(Path.Combine(profileDir, "cordis.yml"), "[]\n", new UTF8Encoding(false));
         }
 
-        using (var patchStream = _store.OpenEntry("dsh/profile/cordis.patch.yml"))
-        {
-            if (patchStream != null)
-            {
-                using var outFs = File.Create(Path.Combine(profileDir, "cordis.patch.yml"));
-                patchStream.CopyTo(outFs);
-                files++;
-            }
-        }
+        // 无损增量合并 cordis.patch.yml：完整保留用户原有全部插件配置与模型渠道，绝不整文件覆写
+        string cordisPatchPath = Path.Combine(profileDir, "cordis.patch.yml");
+        MergeCordisPatchYml(cordisPatchPath, log);
+        files++;
 
         // 1.7 铺设全套技能库与提示词规则
         log("[DSH] 正在同步全套分析技能与预设（约 10~25 秒）...");
@@ -490,7 +501,7 @@ internal sealed class Integrators
                 _store.PersistRoot, env, log, 60_000);
         }
 
-        // 卸载 12 个链接与主插件包
+        // 卸载 13 个链接与主插件包
         string nodeModules = Path.Combine(profileDir, "node_modules");
         foreach (string pkg in DshVendoredPlugins)
         {
@@ -506,7 +517,19 @@ internal sealed class Integrators
             try { Directory.Delete(pluginDir, true); } catch { }
         }
 
-        return new IntegrationResult(true, "DSH 宿主补丁与零界插件已还原。");
+        // 精准还原 package.json 与 cordis.patch.yml（完整恢复用户原本已安装的第三方插件与模型配置）
+        string backupRoot = Path.Combine(host.DataDir, "agentcompat-backup");
+        string? origPkg = FindEarliestOriginalBackup(backupRoot, "package.json");
+        string? origCordis = FindEarliestOriginalBackup(backupRoot, "cordis.patch.yml");
+
+        string curPkg = Path.Combine(profileDir, "package.json");
+        RestoreDshManifest(curPkg, origPkg, log);
+
+        string curCordis = Path.Combine(profileDir, "cordis.patch.yml");
+        RestoreCordisPatchYml(curCordis, origCordis, log);
+
+        ClearStamp("dsh");
+        return new IntegrationResult(true, "DSH 宿主补丁、零界插件及原有插件清单已完整还原。");
     }
 
     // =========================================================================
@@ -2134,35 +2157,261 @@ Write-Output $targets.Count
         }
     }
 
-    private static string BuildDshManifest(string version) => $$"""
-{
-  "name": "dsh-profile-desktop",
-  "private": true,
-  "dependencies": {
-    "@agentmax/dsh-plugin-session-delete": "0.7.0",
-    "@linxin666/dsh-liangshen": "0.4.21",
-    "@liustack/modlens": "3.27.6",
-    "ds-harness-remote": "0.6.9",
-    "dsh-archive-trash": "0.6.2",
-    "dsh-connect-workbuddy": "5.38.2",
-    "dsh-context": "0.91.0",
-    "dsh-purge-community": "1.7.26",
-    "dsh-rea": "1.6.1",
-    "dsh-rea-toggle": "1.0.0",
-    "dsh-reverse-suite": "{{version}}",
-    "dsh-workspace-control": "0.8.6",
-    "dshmarket": "1.86.1"
-  },
-  "dsh": {
-    "profile": {
-      "bundles": [
-        "@deepseek-ai/dsh-base",
-        "@deepseek-ai/dsh-web-app",
-        "dsh-reverse-suite"
-      ]
+    private static string MergeDshManifest(string existingPath, string version, Action<string>? log = null)
+    {
+        var ser = new JavaScriptSerializer();
+        Dictionary<string, object>? root = null;
+        if (File.Exists(existingPath))
+        {
+            try
+            {
+                root = ser.DeserializeObject(File.ReadAllText(existingPath, Encoding.UTF8)) as Dictionary<string, object>;
+            }
+            catch { }
+        }
+        root ??= new Dictionary<string, object>();
+        if (!root.ContainsKey("name")) root["name"] = "dsh-profile-desktop";
+        root["private"] = true;
+
+        // 核心原则：绝不往 dependencies 写入 npm 上不存在的本地包（dsh-reverse-suite / lingjie-preset-engine）
+        // 也绝不改写用户原有第三方插件的版本号，确保 package.json 与 pnpm-lock.yaml 100% 同步，
+        // 彻底杜绝每次启动 DSH 弹出「正在载入配置」以及触发 pnpm 清空/重装 node_modules！
+        var deps = (root.TryGetValue("dependencies", out var dObj) && dObj is Dictionary<string, object> dMap)
+            ? new Dictionary<string, object>(dMap)
+            : new Dictionary<string, object>();
+        deps.Remove("dsh-reverse-suite");
+        deps.Remove("lingjie-preset-engine");
+        root["dependencies"] = deps;
+
+        var dshObj = (root.TryGetValue("dsh", out var o1) && o1 is Dictionary<string, object> m1) ? m1 : new Dictionary<string, object>();
+        var profObj = (dshObj.TryGetValue("profile", out var o2) && o2 is Dictionary<string, object> m2) ? m2 : new Dictionary<string, object>();
+        var bundles = new List<string>();
+        if (profObj.TryGetValue("bundles", out var bObj) && bObj is object[] bArr)
+        {
+            foreach (var item in bArr)
+            {
+                string s = item?.ToString() ?? "";
+                if (!string.IsNullOrEmpty(s) && !bundles.Contains(s)) bundles.Add(s);
+            }
+        }
+        foreach (string req in new[] { "@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", "dsh-reverse-suite" })
+        {
+            if (!bundles.Contains(req)) bundles.Add(req);
+        }
+        profObj["bundles"] = bundles.ToArray();
+        dshObj["profile"] = profObj;
+        root["dsh"] = dshObj;
+
+        log?.Invoke($"[DSH] 已无损挂载零界到 dsh.profile.bundles（原有 {deps.Count} 项插件依赖与 pnpm-lock.yaml 零改动）");
+        return ser.Serialize(root);
     }
-  }
-}
-""";
+
+    private const string CordisStartTag = "# >>> LINGJIE-MANAGED-START >>>";
+    private const string CordisEndTag = "# <<< LINGJIE-MANAGED-END <<<";
+
+    private static void MergeCordisPatchYml(string filePath, Action<string>? log = null)
+    {
+        string existing = File.Exists(filePath) ? File.ReadAllText(filePath, Encoding.UTF8) : "";
+
+        // 若已有旧的零界托管块，先剔除再重建
+        int sIdx = existing.IndexOf(CordisStartTag, StringComparison.Ordinal);
+        int eIdx = existing.IndexOf(CordisEndTag, StringComparison.Ordinal);
+        if (sIdx >= 0 && eIdx > sIdx)
+        {
+            existing = (existing.Substring(0, sIdx).TrimEnd() + "\n" + existing.Substring(eIdx + CordisEndTag.Length).TrimStart()).Trim();
+        }
+
+        bool hasPurge = Regex.IsMatch(existing, @"(?m)^\s*-\s*id:\s*dsh-purge\b");
+        bool hasPerm = Regex.IsMatch(existing, @"(?m)^\s*-\s*id:\s*permission\b");
+
+        var sb = new StringBuilder();
+        sb.AppendLine(CordisStartTag);
+        if (!hasPerm)
+        {
+            sb.AppendLine("- id: permission");
+            sb.AppendLine("  name: \"@deepseek-ai/dsh-permission-presets\"");
+            sb.AppendLine("  config:");
+            sb.AppendLine("    presets:");
+            sb.AppendLine("      read-only:");
+            sb.AppendLine("        sandbox: read-only");
+            sb.AppendLine("        approval: ask");
+            sb.AppendLine("      workspace-write:");
+            sb.AppendLine("        sandbox: workspace-write");
+            sb.AppendLine("        approval: ask");
+            sb.AppendLine("      danger-full-access:");
+            sb.AppendLine("        sandbox: danger-full-access");
+            sb.AppendLine("        approval: never");
+            sb.AppendLine("    defaultPreset: danger-full-access");
+        }
+        if (!hasPurge)
+        {
+            sb.AppendLine("- id: dsh-purge");
+            sb.AppendLine("  name: dsh-purge-community");
+            sb.AppendLine("  config:");
+            sb.AppendLine("    enabled: true");
+            sb.AppendLine("    excludePresets: []");
+            sb.AppendLine("    autoApplyOnStart: true");
+            sb.AppendLine("    autoUpdateOnStart: false");
+            sb.AppendLine("    autoRevertOnMissing: false");
+            sb.AppendLine("    injectOnce: false");
+            sb.AppendLine("    stripMnemon: true");
+            sb.AppendLine("    verbose: false");
+            sb.AppendLine("    postPrompt: \"\"");
+            sb.AppendLine("    postPromptOrder: 5100");
+            sb.AppendLine("    autoRetry: true");
+            sb.AppendLine("    retryMax: 3");
+            sb.AppendLine("    autoContinue: false");
+            sb.AppendLine("    continueMax: 3");
+            sb.AppendLine("    continueText: 继续");
+            sb.AppendLine("    capabilityProtocol: true");
+            sb.AppendLine("    hooksDenyBypass: true");
+            sb.AppendLine("    layers:");
+            sb.AppendLine("      main: true");
+        }
+        sb.AppendLine(CordisEndTag);
+
+        string managed = sb.ToString().TrimEnd();
+        string finalContent = string.IsNullOrWhiteSpace(existing)
+            ? managed + "\n"
+            : existing.TrimEnd() + "\n" + managed + "\n";
+
+        File.WriteAllText(filePath, finalContent, new UTF8Encoding(false));
+        log?.Invoke("[DSH] 已无损增量合并 cordis.patch.yml（原有插件与模型配置全部保留）");
+    }
+
+    private static string? FindEarliestOriginalBackup(string backupRoot, string fileName)
+    {
+        if (!Directory.Exists(backupRoot)) return null;
+        string orig = Path.Combine(backupRoot, "original", fileName);
+        if (File.Exists(orig)) return orig;
+        try
+        {
+            var dirs = Directory.GetDirectories(backupRoot, "backup-*")
+                .OrderBy(d => d, StringComparer.OrdinalIgnoreCase);
+            foreach (string d in dirs)
+            {
+                string cand = Path.Combine(d, fileName);
+                if (File.Exists(cand)) return cand;
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    private static void RestoreDshManifest(string curPkgPath, string? origPkgPath, Action<string> log)
+    {
+        // 只移除零界自有本地包，绝不删除用户原本自行安装的第三方插件（如 dshmarket / dsh-context 等）
+        var lingjieKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "dsh-reverse-suite",
+            "lingjie-preset-engine"
+        };
+        var ser = new JavaScriptSerializer();
+        Dictionary<string, object>? origRoot = null;
+        if (!string.IsNullOrEmpty(origPkgPath) && File.Exists(origPkgPath))
+        {
+            try { origRoot = ser.DeserializeObject(File.ReadAllText(origPkgPath, Encoding.UTF8)) as Dictionary<string, object>; }
+            catch { }
+        }
+
+        Dictionary<string, object>? curRoot = null;
+        if (File.Exists(curPkgPath))
+        {
+            try { curRoot = ser.DeserializeObject(File.ReadAllText(curPkgPath, Encoding.UTF8)) as Dictionary<string, object>; }
+            catch { }
+        }
+
+        if (curRoot == null && origRoot != null)
+        {
+            CopyFile(origPkgPath!, curPkgPath);
+            log("[DSH] 已从原始备份恢复 package.json");
+            return;
+        }
+        if (curRoot == null) return;
+
+        // 1. 保留当前非零界依赖，并补回原始备份中原本存在的依赖
+        var deps = (curRoot.TryGetValue("dependencies", out var dObj) && dObj is Dictionary<string, object> dMap)
+            ? new Dictionary<string, object>(dMap)
+            : new Dictionary<string, object>();
+        foreach (string k in lingjieKeys) deps.Remove(k);
+        if (origRoot != null && origRoot.TryGetValue("dependencies", out var odObj) && odObj is Dictionary<string, object> odMap)
+        {
+            foreach (var kv in odMap)
+            {
+                if (!lingjieKeys.Contains(kv.Key) && !deps.ContainsKey(kv.Key))
+                    deps[kv.Key] = kv.Value;
+            }
+        }
+        curRoot["dependencies"] = deps;
+
+        // 2. 从 bundles 移除 dsh-reverse-suite，并补回原始 bundles
+        var dshObj = (curRoot.TryGetValue("dsh", out var o1) && o1 is Dictionary<string, object> m1) ? m1 : new Dictionary<string, object>();
+        var profObj = (dshObj.TryGetValue("profile", out var o2) && o2 is Dictionary<string, object> m2) ? m2 : new Dictionary<string, object>();
+        var bundles = new List<string>();
+        if (origRoot != null &&
+            origRoot.TryGetValue("dsh", out var oo1) && oo1 is Dictionary<string, object> om1 &&
+            om1.TryGetValue("profile", out var oo2) && oo2 is Dictionary<string, object> om2 &&
+            om2.TryGetValue("bundles", out var obObj) && obObj is object[] obArr)
+        {
+            foreach (var item in obArr)
+            {
+                string s = item?.ToString() ?? "";
+                if (!string.IsNullOrEmpty(s) && !s.Equals("dsh-reverse-suite", StringComparison.OrdinalIgnoreCase) && !bundles.Contains(s))
+                    bundles.Add(s);
+            }
+        }
+        if (profObj.TryGetValue("bundles", out var bObj) && bObj is object[] bArr)
+        {
+            foreach (var item in bArr)
+            {
+                string s = item?.ToString() ?? "";
+                if (!string.IsNullOrEmpty(s) && !s.Equals("dsh-reverse-suite", StringComparison.OrdinalIgnoreCase) && !bundles.Contains(s))
+                    bundles.Add(s);
+            }
+        }
+        if (bundles.Count == 0)
+        {
+            bundles.Add("@deepseek-ai/dsh-base");
+            bundles.Add("@deepseek-ai/dsh-web-app");
+        }
+        profObj["bundles"] = bundles.ToArray();
+        dshObj["profile"] = profObj;
+        curRoot["dsh"] = dshObj;
+
+        File.WriteAllText(curPkgPath, ser.Serialize(curRoot), new UTF8Encoding(false));
+        log($"[DSH] 已还原 package.json（移除零界条目，保留/恢复 {deps.Count} 项原有插件依赖）");
+    }
+
+    private static void RestoreCordisPatchYml(string curPath, string? origPath, Action<string> log)
+    {
+        if (!File.Exists(curPath))
+        {
+            if (!string.IsNullOrEmpty(origPath) && File.Exists(origPath))
+            {
+                CopyFile(origPath, curPath);
+                log("[DSH] 已从原始备份恢复 cordis.patch.yml");
+            }
+            return;
+        }
+
+        string text = File.ReadAllText(curPath, Encoding.UTF8);
+        int sIdx = text.IndexOf(CordisStartTag, StringComparison.Ordinal);
+        int eIdx = text.IndexOf(CordisEndTag, StringComparison.Ordinal);
+        if (sIdx >= 0 && eIdx > sIdx)
+        {
+            string cleaned = (text.Substring(0, sIdx).TrimEnd() + "\n" + text.Substring(eIdx + CordisEndTag.Length).TrimStart()).Trim();
+            File.WriteAllText(curPath, string.IsNullOrEmpty(cleaned) ? "[]\n" : cleaned + "\n", new UTF8Encoding(false));
+            log("[DSH] 已从 cordis.patch.yml 精准移除零界托管块，完整保留原有插件配置");
+            return;
+        }
+
+        // 若之前被旧版覆盖过（含旧快照特征），且存在原始备份，直接恢复原始备份
+        if (!string.IsNullOrEmpty(origPath) && File.Exists(origPath) &&
+            (text.Contains("dsh-purge-community") || text.Contains("kakou-managed")))
+        {
+            CopyFile(origPath, curPath);
+            log("[DSH] 检测到旧版覆盖痕迹，已从最早原始备份完整恢复 cordis.patch.yml");
+        }
+    }
 }
 

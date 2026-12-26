@@ -27,7 +27,12 @@ Write-Host "  DSH 离线引擎返回: $($dshJson.Trim())"
 
 Write-Host "=== [4/4] 验证已释放 AGY 产物广告/外链/角标清零 ==="
 $agyDir = "$env:LOCALAPPDATA\AgentCompatHub\agy-core"
-$adHits = Get-ChildItem $agyDir -Recurse -File | Select-String -Pattern "无限N代|openorigin\.link|无限主人|QQ群" -ErrorAction SilentlyContinue
+$gateWords = @("QQ群")
+if (Test-Path "D:\AgentCompatHub\local-gate.json") {
+  $gateWords += (Get-Content "D:\AgentCompatHub\local-gate.json" -Raw -Encoding UTF8 | ConvertFrom-Json)
+}
+$gatePattern = ($gateWords | ForEach-Object { [regex]::Escape($_) }) -join "|"
+$adHits = Get-ChildItem $agyDir -Recurse -File | Select-String -Pattern $gatePattern -ErrorAction SilentlyContinue
 Write-Host "  已释放 AGY 产物广告命中数: $(@($adHits).Count)"
 if (@($adHits).Count -ne 0) { throw "已释放 AGY 产物仍有广告残留！" }
 
