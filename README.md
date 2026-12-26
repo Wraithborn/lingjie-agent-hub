@@ -1,7 +1,7 @@
 # 零界 (LingJie)
 
 <p align="left">
-  <a href="../../releases/latest"><img src="https://img.shields.io/badge/最新版本-v1.0.5-22c55e?style=for-the-badge" alt="最新版本 v1.0.5"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/最新版本-v1.0.6-22c55e?style=for-the-badge" alt="最新版本 v1.0.6"></a>
   <img src="https://img.shields.io/badge/交流_QQ群-540777699-0ea5e9?style=for-the-badge" alt="交流 QQ 群 540777699">
   <img src="https://img.shields.io/badge/平台-Windows_x64-334155?style=for-the-badge" alt="Windows x64">
   <img src="https://img.shields.io/badge/协议-MIT-64748b?style=for-the-badge" alt="MIT License">
@@ -33,13 +33,14 @@
 - **独立「一键绕地区」与「全界面中文」**：Antigravity 的绕地区与汉化均独立运行，不改动主内核 `app.asar` 与 `language_server`，三功能零冲突。
 - **一键备份、校验与回滚**：每次写入前自动备份原始文件，支持随时校验落盘状态、导出脱敏诊断日志与一键还原。
 - **统一自检口令**：集成完成后，在对应客户端新开本地会话发送 **`零界`** 即可快速验效。
+- **双端自动更新提醒与 DSH 端内一键更新**：桌面软件启动自动检测 GitHub 新版本；DSH 零界面板支持手动/自动检查更新，并可直接一键拉取独立插件包覆盖更新（免重开 EXE）。
 - **动态端口配置**：支持动态读取网关端口，默认 `50100`；校验超时统一优化为 `90s`，兼容低配机与慢盘环境。
 
 ---
 
 ## 下载与使用
 
-1. 前往 [Releases](../../releases) 下载最新的 **`零界-v1.0.5.exe`**（附 `SHA256` 校验值）。**切勿点绿色 `Code -> Download ZIP`（那是源码包）。**
+1. 前往 [Releases](../../releases) 下载最新的 **`零界-v1.0.6.exe`**（附 `SHA256` 校验值）。**切勿点绿色 `Code -> Download ZIP`（那是源码包）。**
 2. 双击运行，左侧选择目标端：
    - **一键集成 / 一键升级**：自动探测安装目录、依赖运行时并完成配置与校验。
    - **校验状态**：复核当前落盘状态。

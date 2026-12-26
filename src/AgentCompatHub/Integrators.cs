@@ -42,11 +42,11 @@ internal sealed class Integrators
     // 0. 双版本指纹存储与毫秒级纯 C# 快检（启动刷新专用：0 外部进程、0 载荷解压）
     // =========================================================================
 
-    private const string CurrentAppVersion = "v1.0.5";
+    private const string CurrentAppVersion = "v1.0.6";
 
     private static readonly Dictionary<string, string> CurrentEngineVersions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["dsh"] = "1.0.5-dsh190-locksafe",
+        ["dsh"] = "1.0.6-dsh190-upd",
         ["wb"] = "1.0.1-wb42",
         ["agy"] = "1.0.1-agy360-fixbadge",
         ["codex"] = "1.0.3-codex63-l6"

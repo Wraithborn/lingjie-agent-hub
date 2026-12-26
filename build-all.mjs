@@ -5,6 +5,7 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import { execFileSync } from 'node:child_process'
 
 const ROOT = 'D:\\AgentCompatHub'
@@ -14,7 +15,7 @@ const DSH_SEED = process.env.DSH_SEED || path.join(STAGING, 'dsh-seed')
 const BASE_EXE = path.join(ROOT, 'dist', 'base-net48', 'AgentCompatHub.exe')
 const ZIP_PATH = path.join(ROOT, 'dist', 'payload.zip')
 const LZMA_PATH = path.join(ROOT, 'dist', 'payload.zip.lzma')
-const APP_VERSION = '1.0.5'
+const APP_VERSION = '1.0.6'
 const OUT_EXE = path.join(ROOT, 'dist', '零界', `零界-v${APP_VERSION}.exe`)
 
 const MAGIC = 'ACHUB002'
@@ -310,5 +311,74 @@ fs.closeSync(outFd)
 
 const finalSize = fs.statSync(OUT_EXE).size
 console.log(`[完成] 单文件成品已生成: ${OUT_EXE} (${(finalSize / 1048576).toFixed(2)} MB)`)
+
+// 9. 同步导出独立 DSH 插件更新包（供 DSH 端内一键从 GitHub 拉包覆盖本地插件）
+const DSH_ZIP_PATH = path.join(ROOT, 'dist', '零界', 'lingjie-dsh.zip')
+{
+  const dshEntries = entries.filter((e) => e.name.startsWith('dsh/plugin/'))
+  const dfd = fs.openSync(DSH_ZIP_PATH, 'w')
+  const dCentral = []
+  let dOff = 0
+  for (const e of dshEntries) {
+    const raw = e.data ?? fs.readFileSync(e.source)
+    const comp = zlib.deflateRawSync(raw, { level: 6 })
+    const rel = e.name.slice('dsh/plugin/'.length)
+    const nameBuf = Buffer.from(rel, 'utf8')
+    const c = crc32(raw)
+    const loc = Buffer.alloc(30)
+    loc.writeUInt32LE(0x04034b50, 0)
+    loc.writeUInt16LE(20, 4)
+    loc.writeUInt16LE(0x0800, 6)
+    loc.writeUInt16LE(8, 8)
+    loc.writeUInt16LE(time, 10)
+    loc.writeUInt16LE(date, 12)
+    loc.writeUInt32LE(c, 14)
+    loc.writeUInt32LE(comp.length, 18)
+    loc.writeUInt32LE(raw.length, 22)
+    loc.writeUInt16LE(nameBuf.length, 26)
+    loc.writeUInt16LE(0, 28)
+    fs.writeSync(dfd, loc)
+    fs.writeSync(dfd, nameBuf)
+    fs.writeSync(dfd, comp)
+    dCentral.push({ nameBuf, method: 8, crc: c, csize: comp.length, usize: raw.length, offset: dOff })
+    dOff += loc.length + nameBuf.length + comp.length
+  }
+  const dStart = dOff
+  for (const c of dCentral) {
+    const rec = Buffer.alloc(46)
+    rec.writeUInt32LE(0x02014b50, 0)
+    rec.writeUInt16LE(20, 4)
+    rec.writeUInt16LE(20, 6)
+    rec.writeUInt16LE(0x0800, 8)
+    rec.writeUInt16LE(c.method, 10)
+    rec.writeUInt16LE(time, 12)
+    rec.writeUInt16LE(date, 14)
+    rec.writeUInt32LE(c.crc, 16)
+    rec.writeUInt32LE(c.csize, 20)
+    rec.writeUInt32LE(c.usize, 24)
+    rec.writeUInt16LE(c.nameBuf.length, 28)
+    rec.writeUInt16LE(0, 30)
+    rec.writeUInt16LE(0, 32)
+    rec.writeUInt16LE(0, 34)
+    rec.writeUInt16LE(0, 36)
+    rec.writeUInt16LE(0, 38)
+    rec.writeUInt32LE(c.offset, 42)
+    fs.writeSync(dfd, rec)
+    fs.writeSync(dfd, c.nameBuf)
+    dOff += rec.length + c.nameBuf.length
+  }
+  const dEocd = Buffer.alloc(22)
+  dEocd.writeUInt32LE(0x06054b50, 0)
+  dEocd.writeUInt16LE(0, 4)
+  dEocd.writeUInt16LE(0, 6)
+  dEocd.writeUInt16LE(dCentral.length & 0xffff, 8)
+  dEocd.writeUInt16LE(dCentral.length & 0xffff, 10)
+  dEocd.writeUInt32LE(dOff - dStart, 12)
+  dEocd.writeUInt32LE(dStart, 16)
+  dEocd.writeUInt16LE(0, 20)
+  fs.writeSync(dfd, dEocd)
+  fs.closeSync(dfd)
+  console.log(`[完成] 独立 DSH 插件更新包已生成: ${DSH_ZIP_PATH} (${(fs.statSync(DSH_ZIP_PATH).size / 1048576).toFixed(2)} MB)`)
+}
 
 

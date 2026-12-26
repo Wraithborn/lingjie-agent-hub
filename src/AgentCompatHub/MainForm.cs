@@ -34,6 +34,10 @@ internal sealed class MainForm : Form
     private static readonly Color DotAmber = Color.FromArgb(245, 158, 11);
     private static readonly Color DotBlue = Color.FromArgb(56, 189, 248);
 
+    private const string AppVersion = "v1.0.6";
+    private const string GithubLatestApi = "https://api.github.com/repos/Wraithborn/lingjie-agent-hub/releases/latest";
+    private const string GithubReleaseFallback = "https://github.com/Wraithborn/lingjie-agent-hub/releases/latest";
+
     private readonly PayloadStore _store;
     private readonly Integrators _integrators;
     private readonly string? _screenshotPath;
@@ -42,6 +46,8 @@ internal sealed class MainForm : Form
     private readonly bool _wbOnly;
     private bool _busy;
     private readonly Label _remoteNoticeLbl;
+    private readonly Button _updateBtn;
+    private string _latestReleaseUrl = GithubReleaseFallback;
 
     private readonly Dictionary<string, NavWidgets> _navs = new();
     private readonly Dictionary<string, IntegrationResult> _lastResults = new();
@@ -138,7 +144,7 @@ internal sealed class MainForm : Form
 
         var brandSub = new Label
         {
-            Text = "边界归零，直抵本质  v1.0.5",
+            Text = $"边界归零，直抵本质  {AppVersion}",
             Font = new Font("Microsoft YaHei UI", 8.5f),
             ForeColor = TextMuted,
             AutoSize = true,
@@ -163,6 +169,28 @@ internal sealed class MainForm : Form
             sep = new Panel { Location = new Point(22, 314), Size = new Size(194, 1), BackColor = BorderColor };
             _navs["deps"] = CreateNavItem(sidebar, "deps", "依赖环境与工具", 326);
         }
+
+        _updateBtn = new Button
+        {
+            Text = "",
+            Size = new Size(196, 28),
+            Location = new Point(21, 404),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = Color.FromArgb(16, 46, 32),
+            ForeColor = DotGreen,
+            Font = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Bold),
+            Cursor = Cursors.Hand,
+            Visible = false,
+            TabStop = false
+        };
+        _updateBtn.FlatAppearance.BorderColor = DotGreen;
+        _updateBtn.FlatAppearance.BorderSize = 1;
+        _updateBtn.FlatAppearance.MouseOverBackColor = Color.FromArgb(22, 66, 45);
+        _updateBtn.Click += (_, _) =>
+        {
+            try { Process.Start(new ProcessStartInfo(_latestReleaseUrl) { UseShellExecute = true }); }
+            catch { }
+        };
 
         _remoteNoticeLbl = new Label
         {
@@ -199,7 +227,7 @@ internal sealed class MainForm : Form
             Location = new Point(23, 626)
         };
 
-        sidebar.Controls.AddRange(new Control[] { brand, brandSub, sep, copyProbeBtn, _remoteNoticeLbl, refreshAllBtn, exportLogBtn, adminBtn, footInfo });
+        sidebar.Controls.AddRange(new Control[] { brand, brandSub, sep, copyProbeBtn, _updateBtn, _remoteNoticeLbl, refreshAllBtn, exportLogBtn, adminBtn, footInfo });
 
         // ── 右侧主工作区 ────────────────────────────────────────────────────
         var right = new Panel { Location = new Point(240, 1), Size = new Size(719, 668), BackColor = MainBg };
@@ -479,7 +507,7 @@ internal sealed class MainForm : Form
 
         Shown += async (_, _) =>
         {
-            await Task.WhenAll(LoadRemoteNoticeAsync(), RefreshAllStatusesAsync());
+            await Task.WhenAll(LoadRemoteNoticeAsync(), CheckGithubUpdateAsync(), RefreshAllStatusesAsync());
             if (!string.IsNullOrEmpty(_screenshotPath))
             {
                 await Task.Delay(300);
@@ -1137,6 +1165,86 @@ internal sealed class MainForm : Form
         }
         catch { }
         return (false, "");
+    }
+
+    private async Task CheckGithubUpdateAsync()
+    {
+        var (ok, latestTag, htmlUrl) = await Task.Run(FetchGithubLatestRelease);
+        if (!ok || string.IsNullOrWhiteSpace(latestTag)) return;
+        if (!IsNewerVersion(latestTag, AppVersion)) return;
+
+        _latestReleaseUrl = string.IsNullOrWhiteSpace(htmlUrl) ? GithubReleaseFallback : htmlUrl;
+        void ShowBadge()
+        {
+            _updateBtn.Text = $"发现新版本 {latestTag} · 点击下载";
+            _updateBtn.Visible = true;
+            AppendLog($"[更新] 检测到 GitHub 新版本 {latestTag}（当前 {AppVersion}），点击左侧绿色按钮前往下载。");
+        }
+        if (InvokeRequired) BeginInvoke(ShowBadge);
+        else ShowBadge();
+    }
+
+    private static (bool Ok, string Tag, string Url) FetchGithubLatestRelease()
+    {
+        var proxies = new List<string?> { null };
+        string? envProxy = Environment.GetEnvironmentVariable("HTTPS_PROXY")
+            ?? Environment.GetEnvironmentVariable("https_proxy")
+            ?? Environment.GetEnvironmentVariable("HTTP_PROXY")
+            ?? Environment.GetEnvironmentVariable("http_proxy");
+        if (!string.IsNullOrWhiteSpace(envProxy)) proxies.Add(envProxy.Trim());
+        foreach (int p in new[] { 7890, 7897, 10808, 10809 })
+        {
+            if (HostLocator.IsLocalPortOpen(p, 80)) proxies.Add($"http://127.0.0.1:{p}");
+        }
+
+        foreach (var proxyUrl in proxies.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                using var handler = new HttpClientHandler { AllowAutoRedirect = false };
+                if (!string.IsNullOrWhiteSpace(proxyUrl))
+                {
+                    handler.UseProxy = true;
+                    handler.Proxy = new System.Net.WebProxy(proxyUrl);
+                }
+                using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6) };
+                http.DefaultRequestHeaders.UserAgent.ParseAdd("LingJie-Client/1.0");
+                // 直接读取 releases/latest 的 302 Location，不消耗 api.github.com 匿名额度，避免共享代理 403 限流
+                using var req = new HttpRequestMessage(HttpMethod.Head, GithubReleaseFallback);
+                using var resp = http.SendAsync(req).GetAwaiter().GetResult();
+                string loc = resp.Headers.Location?.ToString() ?? "";
+                var mLoc = System.Text.RegularExpressions.Regex.Match(loc, "/releases/tag/([^/?#]+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (mLoc.Success)
+                {
+                    string tag = Uri.UnescapeDataString(mLoc.Groups[1].Value).Trim();
+                    string url = loc.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? loc : "https://github.com" + loc;
+                    return (true, tag, url);
+                }
+            }
+            catch { }
+        }
+        return (false, "", "");
+    }
+
+    private static bool IsNewerVersion(string latest, string current)
+    {
+        static int[] ParseVer(string s)
+        {
+            string clean = (s ?? "").Trim().TrimStart('v', 'V');
+            int dash = clean.IndexOf('-');
+            if (dash > 0) clean = clean.Substring(0, dash);
+            return clean.Split('.').Select(seg => int.TryParse(seg, out int n) ? n : 0).ToArray();
+        }
+        int[] a = ParseVer(latest);
+        int[] b = ParseVer(current);
+        int len = Math.Max(a.Length, b.Length);
+        for (int i = 0; i < len; i++)
+        {
+            int va = i < a.Length ? a[i] : 0;
+            int vb = i < b.Length ? b[i] : 0;
+            if (va != vb) return va > vb;
+        }
+        return false;
     }
 
     private void ApplyButtonLock()
