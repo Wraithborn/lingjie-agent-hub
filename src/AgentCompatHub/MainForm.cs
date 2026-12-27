@@ -34,7 +34,7 @@ internal sealed class MainForm : Form
     private static readonly Color DotAmber = Color.FromArgb(245, 158, 11);
     private static readonly Color DotBlue = Color.FromArgb(56, 189, 248);
 
-    private const string AppVersion = "v1.0.6";
+    private const string AppVersion = "v1.0.7";
     private const string GithubLatestApi = "https://api.github.com/repos/Wraithborn/lingjie-agent-hub/releases/latest";
     private const string GithubReleaseFallback = "https://github.com/Wraithborn/lingjie-agent-hub/releases/latest";
 
