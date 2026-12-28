@@ -141,10 +141,15 @@ internal sealed class MainForm : Form
             AutoSize = true,
             Location = new Point(22, 18)
         };
-        var copyProbeBtn = MakeAccentSubBtn("自检口令", 74, 26, new Point(82, 20));
+        var copyProbeBtn = MakeAccentSubBtn("自检口令", 66, 26, new Point(78, 20));
         copyProbeBtn.Font = new Font("Microsoft YaHei UI", 8f, FontStyle.Bold);
         copyProbeBtn.Padding = new Padding(0);
         copyProbeBtn.Click += (_, _) => CopyUnifiedProbe();
+
+        var changelogBtn = MakeSubBtn("更新日志", 66, 26, new Point(150, 20));
+        changelogBtn.Font = new Font("Microsoft YaHei UI", 8f, FontStyle.Regular);
+        changelogBtn.Padding = new Padding(0);
+        changelogBtn.Click += (_, _) => ShowChangelogDialog();
 
         var brandSub = new Label
         {
@@ -232,7 +237,7 @@ internal sealed class MainForm : Form
             Location = new Point(23, 626)
         };
 
-        sidebar.Controls.AddRange(new Control[] { brand, brandSub, sep, copyProbeBtn, _updateBtn, _remoteNoticeLbl, refreshAllBtn, exportLogBtn, adminBtn, footInfo });
+        sidebar.Controls.AddRange(new Control[] { brand, brandSub, sep, copyProbeBtn, changelogBtn, _updateBtn, _remoteNoticeLbl, refreshAllBtn, exportLogBtn, adminBtn, footInfo });
 
         // ── 右侧主工作区 ────────────────────────────────────────────────────
         var right = new Panel { Location = new Point(240, 1), Size = new Size(719, 668), BackColor = MainBg };
@@ -1308,6 +1313,118 @@ internal sealed class MainForm : Form
             if (va != vb) return va > vb;
         }
         return false;
+    }
+
+    private void ShowChangelogDialog()
+    {
+        const string changelogText =
+@"=== 零界 (LingJie) 版本更新说明 ===
+
+【v1.0.8】（五端一体里程碑）
+1. 新增第 5 端「豆包桌面端」三通道融合引擎（纯标准库零依赖）：
+   - 通道 1（云端全局记忆 API 直写）：自动备份原云端记忆并写入零界契约，不惧 UI 改版，还原时自动写回原记忆；
+   - 通道 2（工作任务偏好指令 + 技能）：落盘本地技能与共享知识库，一次写入免常驻；
+   - 通道 3（普通对话 CDP 闭环守护）：可选启停，按意图家族自动选帧 + 词面中性归一 + 尾部锚定。
+2. Codex 端适配 GPT-6.2 / 6.3 Astra 重构：清除触发风控的旧评测噪音，修复 UTF-8 编码并加固免审批与全权限沙箱。
+3. DSH 内核同步升级至 1.9.6（桌面端交接与安装状态修复）。
+4. EXE 顶部新增「更新日志」弹窗，随时查看各版本变更。
+
+【v1.0.7】
+1. DSH 底层补丁引擎升级，修复中断会话异常处理，并提前兼容 DSH 0.4.0-rc.1。
+2. 四端共享知识库大幅扩充：新增 9 大类共 176 篇 CVE / PoC 实战手册（云容器、边界设备、AD、Java、Linux 提权、Web CMS 等），按需加载零常驻内存。
+
+【v1.0.6】
+1. 桌面软件新增 GitHub 自动更新提醒（走 302 跳转零限流，彻底避免共享代理 HTTP 403），有新版时左侧亮起绿色下载按钮。
+2. DSH 零界面板新增端内「检查更新」与「一键覆盖更新」，支持直接拉取独立更新包热覆盖本地插件。
+
+【v1.0.5】
+1. DSH 锁安全无侵入挂载：不再改动 package.json 的 dependencies 与 pnpm-lock.yaml，彻底消除每次启动卡「正在载入配置」，100% 保留原有第三方插件。
+2. DSH 原生嵌入式状态面板：完美嵌入右侧主区并露出左侧菜单栏，替换零界正版矢量 Logo。
+3. DSH 面板新增可选补丁开关（#18 禁用重复调用守卫、#19 禁用工具结果修剪）与实时悬浮说明气泡。
+4. DSH 离线直解密封 app.asar，修复新版宿主 applied=0 问题，并加固完整还原逻辑。
+
+【v1.0.4】
+1. DSH 深度整合流式首 400 字无感重试、发件副本防漂移清洗与 10250 尾强化引擎。
+2. WorkBuddy 升级模块化六轨引擎，彻底解决只读缓存锁（Errno 13）。
+
+【v1.0.3】
+1. Codex 端升级六层强化契约（指令预设 + 开发者层 + 免审批全权限 + AGENTS.md + 4 项 Hooks 含 PreCompact + default.rules 放行），新增通用/安全双预设与外部 .md 热导入。
+
+【v1.0.2】
+1. Antigravity 同步 2.42.0+ 完整画像，修复关闭角标误报校验失败、动态读取网关端口、放宽校验超时至 90s。
+2. 新增代理环境变量持久化写入，根治 Antigravity 自重启后 oauth2 TLS 超时掉线问题。
+
+【v1.0.1】
+1. 零界正式开源首版：14MB 单文件免依赖（.NET 4.8 + 固实 LZMA），统一集成 DSH / WorkBuddy / Antigravity / Codex 四端与 6 项运行时依赖探测。
+2. 新增双版本指纹升级检测（待集成 / 可升级 / 已就绪三档灯）与全界面无损中文汉化、独立绕地区适配。
+
+交流 / 反馈 / 更新通知：QQ 群 540777699";
+
+        using var dlg = new Form
+        {
+            Text = $"零界 {AppVersion} · 更新说明",
+            FormBorderStyle = FormBorderStyle.None,
+            StartPosition = FormStartPosition.CenterParent,
+            Size = new Size(640, 480),
+            BackColor = MainBg,
+            ForeColor = TextPrimary,
+            Font = new Font("Microsoft YaHei UI", 9.2f),
+            KeyPreview = true
+        };
+        dlg.Paint += (_, e) =>
+        {
+            using var p = new Pen(BorderColor, 1);
+            e.Graphics.DrawRectangle(p, 0, 0, dlg.Width - 1, dlg.Height - 1);
+        };
+        dlg.KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) dlg.Close(); };
+
+        var head = new Panel { Location = new Point(1, 1), Size = new Size(638, 44), BackColor = SidebarBg };
+        var title = new Label
+        {
+            Text = $"零界 {AppVersion} · 各版本更新说明",
+            Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold),
+            ForeColor = TextPrimary,
+            AutoSize = true,
+            Location = new Point(18, 12)
+        };
+        var clsX = MakeWinBtn("×", new Point(598, 6));
+        clsX.Click += (_, _) => dlg.Close();
+        head.Controls.AddRange(new Control[] { title, clsX });
+
+        var boxWrap = new Panel
+        {
+            Location = new Point(18, 56),
+            Size = new Size(604, 364),
+            Padding = new Padding(1),
+            BackColor = BorderColor
+        };
+        var box = new TextBox
+        {
+            Dock = DockStyle.Fill,
+            Multiline = true,
+            ReadOnly = true,
+            ScrollBars = ScrollBars.Vertical,
+            BackColor = Color.FromArgb(14, 14, 18),
+            ForeColor = Color.FromArgb(220, 224, 232),
+            BorderStyle = BorderStyle.None,
+            Font = new Font("Microsoft YaHei UI", 9f),
+            Text = changelogText.Replace("\r\n", "\n").Replace("\n", "\r\n"),
+            SelectionStart = 0,
+            SelectionLength = 0
+        };
+        boxWrap.Controls.Add(box);
+
+        var btnGit = MakeAccentSubBtn("打开 GitHub 发布页", 148, 30, new Point(366, 434));
+        btnGit.Click += (_, _) =>
+        {
+            try { Process.Start(new ProcessStartInfo(GithubReleaseFallback) { UseShellExecute = true }); }
+            catch { }
+        };
+        var btnOk = MakeSubBtn("关闭", 96, 30, new Point(526, 434));
+        btnOk.Click += (_, _) => dlg.Close();
+
+        dlg.Controls.AddRange(new Control[] { head, boxWrap, btnGit, btnOk });
+        dlg.ShowDialog(this);
     }
 
     private void ApplyButtonLock()
