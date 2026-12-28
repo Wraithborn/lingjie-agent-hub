@@ -183,6 +183,46 @@ internal static class HostLocator
         return new AgentHostInfo("Codex", found, exe, installDir, dataDir, source, detail);
     }
 
+    public static AgentHostInfo LocateDoubao(string? manualInstallDir = null)
+    {
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string dataDir = Path.Combine(localAppData, "Doubao", "User Data", "Default", ".doubao", "agent_mode", "workspace");
+        if (!Directory.Exists(dataDir))
+            dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Doubao");
+
+        string exe = "";
+        string source = "";
+        if (!string.IsNullOrWhiteSpace(manualInstallDir))
+        {
+            string cand = Path.Combine(manualInstallDir.Trim(), "Doubao.exe");
+            if (File.Exists(cand)) { exe = cand; source = "手动指定"; }
+        }
+
+        if (string.IsNullOrEmpty(exe))
+            (exe, source) = FindExeMultiLayer(
+                processNames: new[] { "Doubao" },
+                registryKeywords: new[] { "Doubao", "豆包" },
+                exeFileNames: new[] { "Doubao.exe" },
+                shortcutNames: new[] { "豆包.lnk", "Doubao.lnk" },
+                extraHintExes: new[]
+                {
+                    Path.Combine(localAppData, "Doubao", "Application", "Doubao.exe"),
+                    Path.Combine(localAppData, "Programs", "Doubao", "Doubao.exe")
+                },
+                relativeFallbackDirs: new[] { @"Program Files\Doubao\app", @"Program Files (x86)\Doubao\app", @"Doubao\app", "Doubao" });
+
+        string installDir = !string.IsNullOrEmpty(exe)
+            ? (Path.GetDirectoryName(exe) ?? "")
+            : (manualInstallDir?.Trim() ?? "");
+
+        bool found = !string.IsNullOrEmpty(exe) || Directory.Exists(Path.Combine(localAppData, "Doubao"));
+        string detail = found
+            ? $"[{(string.IsNullOrEmpty(source) ? "数据目录" : source)}] {(string.IsNullOrEmpty(installDir) ? dataDir : installDir)}"
+            : "未检测到豆包桌面端，可点「选目录」指定 Doubao.exe 所在目录";
+
+        return new AgentHostInfo("豆包桌面端", found, exe, installDir, dataDir, source, detail);
+    }
+
     private static string FindCodexCli()
     {
         string[] names = { "codex.exe", "codex.cmd" };

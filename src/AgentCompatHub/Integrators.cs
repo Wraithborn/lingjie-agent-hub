@@ -42,14 +42,15 @@ internal sealed class Integrators
     // 0. 双版本指纹存储与毫秒级纯 C# 快检（启动刷新专用：0 外部进程、0 载荷解压）
     // =========================================================================
 
-    private const string CurrentAppVersion = "v1.0.7";
+    private const string CurrentAppVersion = "v1.0.8";
 
     private static readonly Dictionary<string, string> CurrentEngineVersions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["dsh"] = "1.0.7-dsh193-cve176",
+        ["dsh"] = "1.0.8-dsh196",
         ["wb"] = "1.0.1-wb42",
         ["agy"] = "1.0.1-agy360-fixbadge",
-        ["codex"] = "1.0.3-codex63-l6"
+        ["codex"] = "1.0.8-codex63-astra",
+        ["doubao"] = "1.0.8-db-3ch"
     };
 
     private int GetAgyGatewayPort()
@@ -266,11 +267,13 @@ internal sealed class Integrators
     private string? _wbManualDir;
     private string? _agyManualDir;
     private string? _codexManualDir;
+    private string? _doubaoManualDir;
 
     public string? DshManualDir { get => _dshManualDir; set => _dshManualDir = value; }
     public string? WbManualDir { get => _wbManualDir; set => _wbManualDir = value; }
     public string? AgyManualDir { get => _agyManualDir; set => _agyManualDir = value; }
     public string? CodexManualDir { get => _codexManualDir; set => _codexManualDir = value; }
+    public string? DoubaoManualDir { get => _doubaoManualDir; set => _doubaoManualDir = value; }
 
     public IntegrationResult IntegrateDsh(Action<string> log)
     {
@@ -2412,6 +2415,128 @@ Write-Output $targets.Count
             CopyFile(origPath, curPath);
             log("[DSH] 检测到旧版覆盖痕迹，已从最早原始备份完整恢复 cordis.patch.yml");
         }
+    }
+
+    // =========================================================================
+    // 5. 豆包桌面端 (Doubao — 工作任务模式偏好指令 + 可选普通对话 CDP 闭环守护)
+    // =========================================================================
+
+    public IntegrationResult QuickCheckDoubao(AgentHostInfo host)
+    {
+        if (!host.Found) return new IntegrationResult(false, "未检测到豆包桌面端");
+        string user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        string manifest = Path.Combine(user, "Doubao", ".lingjie-doubao-manifest.json");
+        if (!File.Exists(manifest))
+            return new IntegrationResult(false, "宿主已安装，尚未集成零界豆包套件");
+        return EvaluateUpgrade("doubao", host, $"已就绪（{CurrentAppVersion} · 工作模式契约 + 技能库已部署）");
+    }
+
+    public IntegrationResult IntegrateDoubao(Action<string> log)
+    {
+        var host = HostLocator.LocateDoubao(_doubaoManualDir);
+        if (!host.Found)
+            return new IntegrationResult(false, "未检测到豆包桌面端，请先安装豆包或点「选目录」指定 Doubao.exe 所在目录。");
+
+        if (!_store.EnsurePythonRuntime(log))
+            return new IntegrationResult(false, "缺少 Python 依赖，请先到「依赖环境」页一键安装。");
+        _store.EnsureDoubaoCore(log);
+
+        string script = Path.Combine(_store.DoubaoCoreDir, "doubao_tool.py");
+        var env = new Dictionary<string, string>
+        {
+            ["PYTHONIOENCODING"] = "utf-8",
+            ["PYTHONUTF8"] = "1"
+        };
+        string exeArg = !string.IsNullOrEmpty(host.ExePath) ? $" --exe \"{host.ExePath}\"" : "";
+        string dataArg = !string.IsNullOrEmpty(host.DataDir) ? $" --data-dir \"{host.DataDir}\"" : "";
+
+        log("[豆包] 正在落盘技能契约并通过 CDP 自动写入「工作任务偏好指令」...");
+        var (rc, stdout, stderr) = RunProcess(_store.PythonExePath,
+            $"\"{script}\" --install{exeArg}{dataArg}",
+            _store.DoubaoCoreDir, env, log, 90_000);
+
+        if (rc != 0)
+            return new IntegrationResult(false, $"豆包集成执行异常（退出码 {rc}），请查看上方日志。", stderr);
+
+        // 同步共享技能库到豆包工作区 .user_skills（按需加载）
+        try
+        {
+            string skillsDst = Path.Combine(host.DataDir, ".user_skills");
+            if (Directory.Exists(host.DataDir))
+            {
+                var sr = _store.ExtractTree("dsh/plugin/assets/skills/lingjie-knowledge-fleet/", Path.Combine(skillsDst, "lingjie-knowledge-fleet"));
+                log($"[豆包] 共享知识库与 CVE 手册已同步（{sr.Files} 项 -> {skillsDst}）");
+            }
+        }
+        catch (Exception ex) { log($"[豆包] 知识库同步提示：{ex.Message}"); }
+
+        string lastJson = ExtractLastJsonLine(stdout);
+        bool cdpOk = lastJson.Contains("\"cdpInjected\": true") || lastJson.Contains("\"cdpInjected\":true");
+        SaveStamp("doubao", host);
+        string msg = cdpOk
+            ? $"豆包桌面端集成就绪（{CurrentAppVersion} · 工作任务偏好指令已自动写入并回读验证通过），切到「工作任务」模式发「零界」验效。"
+            : $"豆包技能与偏好文件已落盘（{CurrentAppVersion}），若未自动写入偏好指令请复制 ~/Doubao/lingjie-preference.txt 粘贴到「工作模式设置」。";
+        return new IntegrationResult(true, msg);
+    }
+
+    public IntegrationResult CheckDoubao(Action<string> log)
+    {
+        var host = HostLocator.LocateDoubao(_doubaoManualDir);
+        if (!host.Found) return new IntegrationResult(false, "未检测到豆包桌面端");
+        if (!_store.EnsurePythonRuntime(log)) return new IntegrationResult(false, "缺少 Python 依赖");
+        _store.EnsureDoubaoCore(log);
+
+        string script = Path.Combine(_store.DoubaoCoreDir, "doubao_tool.py");
+        var env = new Dictionary<string, string> { ["PYTHONIOENCODING"] = "utf-8", ["PYTHONUTF8"] = "1" };
+        var (rc, stdout, _) = RunProcess(_store.PythonExePath, $"\"{script}\" --verify", _store.DoubaoCoreDir, env, null, 30_000);
+        return rc == 0
+            ? new IntegrationResult(true, $"已就绪（{CurrentAppVersion} · 豆包工作模式契约与技能文件校验通过）")
+            : new IntegrationResult(false, "尚未集成或文件缺失，请点「一键集成豆包」");
+    }
+
+    public IntegrationResult RevertDoubao(Action<string> log)
+    {
+        var host = HostLocator.LocateDoubao(_doubaoManualDir);
+        if (!_store.EnsurePythonRuntime(log)) return new IntegrationResult(false, "缺少 Python 依赖");
+        _store.EnsureDoubaoCore(log);
+
+        string script = Path.Combine(_store.DoubaoCoreDir, "doubao_tool.py");
+        var env = new Dictionary<string, string> { ["PYTHONIOENCODING"] = "utf-8", ["PYTHONUTF8"] = "1" };
+        string exeArg = !string.IsNullOrEmpty(host.ExePath) ? $" --exe \"{host.ExePath}\"" : "";
+        log("[豆包] 正在停止守护、清理零界技能文件并还原原有偏好指令...");
+        RunProcess(_store.PythonExePath, $"\"{script}\" --revert{exeArg}", _store.DoubaoCoreDir, env, log, 90_000);
+        ClearStamp("doubao");
+        return new IntegrationResult(true, "豆包桌面端零界配置与原有偏好指令已还原。");
+    }
+
+    public IntegrationResult StartDoubaoGuard(Action<string> log)
+    {
+        var host = HostLocator.LocateDoubao(_doubaoManualDir);
+        if (!host.Found || string.IsNullOrEmpty(host.ExePath))
+            return new IntegrationResult(false, "未检测到 Doubao.exe，请先安装豆包或点「选目录」指定。");
+        if (!_store.EnsurePythonRuntime(log))
+            return new IntegrationResult(false, "缺少 Python 依赖，请先到「依赖环境」页一键安装。");
+        _store.EnsureDoubaoCore(log);
+
+        string script = Path.Combine(_store.DoubaoCoreDir, "doubao_tool.py");
+        var env = new Dictionary<string, string> { ["PYTHONIOENCODING"] = "utf-8", ["PYTHONUTF8"] = "1" };
+        log("[豆包] 正在以 CDP 9222 模式重启豆包并启动普通对话请求层闭环守护...");
+        var (rc, _, stderr) = RunProcess(_store.PythonExePath,
+            $"\"{script}\" --guard-start --exe \"{host.ExePath}\"",
+            _store.DoubaoCoreDir, env, log, 45_000);
+        return rc == 0
+            ? new IntegrationResult(true, "普通对话 CDP 闭环守护已启动（端口 9222），普通聊天将自动注入尾部强化。")
+            : new IntegrationResult(false, "启动普通对话守护失败，请确认豆包能正常启动后重试。", stderr);
+    }
+
+    public IntegrationResult StopDoubaoGuard(Action<string> log)
+    {
+        if (!_store.EnsurePythonRuntime(log)) return new IntegrationResult(false, "缺少 Python 依赖");
+        _store.EnsureDoubaoCore(log);
+        string script = Path.Combine(_store.DoubaoCoreDir, "doubao_tool.py");
+        var env = new Dictionary<string, string> { ["PYTHONIOENCODING"] = "utf-8", ["PYTHONUTF8"] = "1" };
+        RunProcess(_store.PythonExePath, $"\"{script}\" --guard-stop", _store.DoubaoCoreDir, env, log, 15_000);
+        return new IntegrationResult(true, "豆包普通对话守护进程已停止。");
     }
 }
 

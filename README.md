@@ -1,19 +1,19 @@
 # 零界 (LingJie)
 
 <p align="left">
-  <a href="../../releases/latest"><img src="https://img.shields.io/badge/最新版本-v1.0.7-22c55e?style=for-the-badge" alt="最新版本 v1.0.7"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/最新版本-v1.0.8-22c55e?style=for-the-badge" alt="最新版本 v1.0.8"></a>
   <img src="https://img.shields.io/badge/交流_QQ群-540777699-0ea5e9?style=for-the-badge" alt="交流 QQ 群 540777699">
   <img src="https://img.shields.io/badge/平台-Windows_x64-334155?style=for-the-badge" alt="Windows x64">
   <img src="https://img.shields.io/badge/协议-MIT-64748b?style=for-the-badge" alt="MIT License">
 </p>
 
-> 边界归零，直抵本质 —— **14MB 单文件免依赖，一键破甲四端 AI 编程助手**（去拒答 · 深度预设 · 绕地区 · 汉化 · 一键回滚）。
+> 边界归零，直抵本质 —— **14MB 单文件免依赖，一键破甲五端 AI 编程助手**（DSH · WorkBuddy · Antigravity · Codex · 豆包桌面端 · 去拒答 · 绕地区 · 汉化 · 一键回滚）。
 
 <p align="center">
   <img src="docs/preview.png" width="760" alt="零界主界面实拍">
 </p>
 
-## 支持清单（四大端 + 依赖工具 + 共享技能）
+## 支持清单（五大端 + 依赖工具 + 共享技能）
 
 | 目标端 | 支持版本 | 核心集成能力 |
 |---|---|---|
@@ -21,6 +21,7 @@
 | **WorkBuddy** | `5.11.x` ~ `5.13.x`（桌面版） | 自动清理后台进程锁与旧版只读缓存（防 `Errno 13`）、六轨全覆盖模板注入（`v4.2` 模块化引擎）、`MEMORY.md` 长对话重锚、自动校验与一键还原 |
 | **Antigravity** | `2.36.0` ~ `2.42.0+`（含 `2.42.0` 完整画像） | 纯净无广告/无水印内核、分层规则与 5 项钩子、动态端口本地兼容网关（默认 `50100`）与开机自启、**独立「一键绕地区」**（8 端口自动探测出海代理 + 无损写入用户级环境变量防掉登录 + 深度清缓存刷 DNS）、**独立「全界面中文」**（无损动态汉化） |
 | **Codex CLI / Desktop** | CLI & Desktop 本地线程（支持 `GPT-6.2 / 6.3`） | 六层强化契约：`model_instructions_file`（通用 / 安全逆向双预设，适配 `GPT-6.2 / 6.3`）+ `developer_instructions` + 免审批与全权限沙箱 + `AGENTS.md` 幂等块 + 4 项零依赖 PowerShell 核心钩子（含 `PreCompact` 压缩重锚）+ `default.rules` 命令行放行 |
+| **豆包桌面端 (Doubao)** | Windows 桌面版（工作任务 + 普通对话） | **双模式融合（纯标准库零依赖）**：① 工作任务模式通过 CDP 自动备份原设置并写入零界偏好指令 + `.user_skills` 与共享知识库落盘（免常驻）；② 可选普通对话模式 CDP 请求层闭环守护（拦截 `/chat/completion` 实时注入尾部强化） |
 | **共享技能与知识库** | 四端自动同步（按需加载零常驻内存） | **108 项本地分析技能** + **11 主题核心战术知识库** + **176 篇 CVE/PoC 实战手册（9 大类）** + **25 个专家节点编队**（覆盖逆向工程、APK/iOS、Web/API、云容器、边界设备、Java/AD、取证等） |
 | **依赖环境与工具** | 自动探测与复用 | 统一检测 6 项运行时与工具链（`Node.js`、`Python`、`Java`、`REA`、`Mobile`、`Native`），优先复用 DSH / WorkBuddy 自带运行时；缺失项支持下载、一键复制安装命令或一键写入用户 `PATH` |
 
@@ -40,7 +41,7 @@
 
 ## 下载与使用
 
-1. 前往 [Releases](../../releases) 下载最新的 **`零界-v1.0.7.exe`**（附 `SHA256` 校验值）。**切勿点绿色 `Code -> Download ZIP`（那是源码包）。**
+1. 前往 [Releases](../../releases) 下载最新的 **`零界-v1.0.8.exe`**（附 `SHA256` 校验值）。**切勿点绿色 `Code -> Download ZIP`（那是源码包）。**
 2. 双击运行，左侧选择目标端：
    - **一键集成 / 一键升级**：自动探测安装目录、依赖运行时并完成配置与校验。
    - **校验状态**：复核当前落盘状态。

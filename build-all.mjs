@@ -15,7 +15,7 @@ const DSH_SEED = process.env.DSH_SEED || path.join(STAGING, 'dsh-seed')
 const BASE_EXE = path.join(ROOT, 'dist', 'base-net48', 'AgentCompatHub.exe')
 const ZIP_PATH = path.join(ROOT, 'dist', 'payload.zip')
 const LZMA_PATH = path.join(ROOT, 'dist', 'payload.zip.lzma')
-const APP_VERSION = '1.0.7'
+const APP_VERSION = '1.0.8'
 const OUT_EXE = path.join(ROOT, 'dist', '零界', `零界-v${APP_VERSION}.exe`)
 
 const MAGIC = 'ACHUB002'
@@ -61,7 +61,8 @@ runCleanGate([
   path.join(STAGING, 'agy-core'),
   path.join(STAGING, 'agy-zh'),
   path.join(STAGING, 'dsh-core'),
-  path.join(STAGING, 'codex-core')
+  path.join(STAGING, 'codex-core'),
+  path.join(STAGING, 'doubao-core')
 ])
 
 const CRC_TABLE = (() => {
@@ -126,6 +127,7 @@ walk(path.join(STAGING, 'wb-core'), 'wb-core/', entries)
 walk(path.join(STAGING, 'agy-core'), 'agy-core/', entries)
 walk(path.join(STAGING, 'agy-zh'), 'agy-zh/', entries)
 walk(path.join(STAGING, 'codex-core'), 'codex-core/', entries)
+walk(path.join(STAGING, 'doubao-core'), 'doubao-core/', entries)
 
 // 4. DSH 离线补丁执行器
 entries.push({

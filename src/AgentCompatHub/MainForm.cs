@@ -34,7 +34,7 @@ internal sealed class MainForm : Form
     private static readonly Color DotAmber = Color.FromArgb(245, 158, 11);
     private static readonly Color DotBlue = Color.FromArgb(56, 189, 248);
 
-    private const string AppVersion = "v1.0.7";
+    private const string AppVersion = "v1.0.8";
     private const string GithubLatestApi = "https://api.github.com/repos/Wraithborn/lingjie-agent-hub/releases/latest";
     private const string GithubReleaseFallback = "https://github.com/Wraithborn/lingjie-agent-hub/releases/latest";
 
@@ -80,6 +80,10 @@ internal sealed class MainForm : Form
     private readonly RadioButton _codexGeneralRadio;
     private readonly RadioButton _codexCyberRadio;
     private readonly Label _codexHotStatusLbl;
+
+    // 豆包桌面端双卡：左=工作模式说明与偏好文本，右=普通对话 CDP 守护
+    private readonly Panel _doubaoExtrasPanel;
+    private readonly Label _doubaoGuardStatusLbl;
 
     // 依赖环境与工具页容器（6 项表格 + 4 按钮 + AI 命令实时预览）
     private readonly Panel _depsPanel;
@@ -162,19 +166,20 @@ internal sealed class MainForm : Form
         }
         else
         {
-            _navs["dsh"] = CreateNavItem(sidebar, "dsh", "DeepSeek Harness", 86);
-            _navs["wb"] = CreateNavItem(sidebar, "wb", "WorkBuddy", 142);
-            _navs["agy"] = CreateNavItem(sidebar, "agy", "Antigravity", 198);
-            _navs["codex"] = CreateNavItem(sidebar, "codex", "Codex CLI", 254);
-            sep = new Panel { Location = new Point(22, 314), Size = new Size(194, 1), BackColor = BorderColor };
-            _navs["deps"] = CreateNavItem(sidebar, "deps", "依赖环境与工具", 326);
+            _navs["dsh"] = CreateNavItem(sidebar, "dsh", "DeepSeek Harness", 80);
+            _navs["wb"] = CreateNavItem(sidebar, "wb", "WorkBuddy", 128);
+            _navs["agy"] = CreateNavItem(sidebar, "agy", "Antigravity", 176);
+            _navs["codex"] = CreateNavItem(sidebar, "codex", "Codex CLI", 224);
+            _navs["doubao"] = CreateNavItem(sidebar, "doubao", "豆包桌面端", 272);
+            sep = new Panel { Location = new Point(22, 326), Size = new Size(194, 1), BackColor = BorderColor };
+            _navs["deps"] = CreateNavItem(sidebar, "deps", "依赖环境与工具", 336);
         }
 
         _updateBtn = new Button
         {
             Text = "",
             Size = new Size(196, 28),
-            Location = new Point(21, 404),
+            Location = new Point(21, 396),
             FlatStyle = FlatStyle.Flat,
             BackColor = Color.FromArgb(16, 46, 32),
             ForeColor = DotGreen,
@@ -360,6 +365,45 @@ internal sealed class MainForm : Form
         _codexExtrasPanel.Controls.AddRange(new Control[] { cxPresetCard, cxHotCard });
         _actionButtons.AddRange(new[] { bCxImport, bCxOpen });
 
+        // ── 豆包桌面端双卡（左：工作模式免常驻说明，右：普通对话 CDP 闭环守护） ──
+        _doubaoExtrasPanel = new Panel { Location = new Point(30, 258), Size = new Size(658, 114), BackColor = MainBg, Visible = false };
+
+        var dbWorkCard = new Panel { Location = new Point(0, 0), Size = new Size(323, 114), BackColor = CardBg };
+        dbWorkCard.Paint += (_, e) => { using var p = new Pen(BorderColor, 1); e.Graphics.DrawRectangle(p, 0, 0, dbWorkCard.Width - 1, dbWorkCard.Height - 1); };
+        var dbWorkTitle = new Label { Text = "工作任务模式（推荐 · 一次写入免常驻）", Font = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
+        var dbWorkDesc = new Label { Text = "点上方「一键集成豆包」自动写入工作任务偏好指令并同步知识库；切到「工作任务」发「零界」验效。", Font = new Font("Microsoft YaHei UI", 8f), ForeColor = TextSecondary, AutoSize = false, Size = new Size(295, 34), Location = new Point(14, 36) };
+        var bDbOpenPref = MakeSubBtn("打开偏好指令文本", 148, 30, new Point(14, 74));
+        bDbOpenPref.Click += (_, _) =>
+        {
+            string p = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Doubao", "lingjie-preference.txt");
+            if (File.Exists(p)) { try { Process.Start(new ProcessStartInfo("notepad.exe", p) { UseShellExecute = true }); } catch { } }
+            else MessageBox.Show(this, "请先点一次「一键集成豆包」生成偏好指令文件。", "豆包桌面端", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        };
+        dbWorkCard.Controls.AddRange(new Control[] { dbWorkTitle, dbWorkDesc, bDbOpenPref });
+
+        var dbGuardCard = new Panel { Location = new Point(335, 0), Size = new Size(323, 114), BackColor = CardBg };
+        dbGuardCard.Paint += (_, e) => { using var p = new Pen(BorderColor, 1); e.Graphics.DrawRectangle(p, 0, 0, dbGuardCard.Width - 1, dbGuardCard.Height - 1); };
+        var dbGuardTitle = new Label { Text = "普通对话模式 CDP 闭环守护（可选）", Font = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
+        _doubaoGuardStatusLbl = new Label { Text = "拦截 /chat/completion 注入尾部强化（需后台运行）", Font = new Font("Microsoft YaHei UI", 8f), ForeColor = TextSecondary, AutoSize = false, Size = new Size(295, 32), Location = new Point(14, 36) };
+        var bDbGuardOn = MakeAccentSubBtn("启动普通对话守护", 140, 30, new Point(14, 74));
+        bDbGuardOn.Click += async (_, _) =>
+        {
+            await RunActionAsync("启动豆包普通对话守护", () => _integrators.StartDoubaoGuard(AppendLog), null);
+            _doubaoGuardStatusLbl.Text = "● CDP 9222 守护已拉起（日志见 ~/Doubao/lingjie-guard.log）";
+            _doubaoGuardStatusLbl.ForeColor = DotGreen;
+        };
+        var bDbGuardOff = MakeSubBtn("停止守护", 92, 30, new Point(162, 74));
+        bDbGuardOff.Click += async (_, _) =>
+        {
+            await RunActionAsync("停止豆包普通对话守护", () => _integrators.StopDoubaoGuard(AppendLog), null);
+            _doubaoGuardStatusLbl.Text = "○ 守护已停止";
+            _doubaoGuardStatusLbl.ForeColor = TextSecondary;
+        };
+        dbGuardCard.Controls.AddRange(new Control[] { dbGuardTitle, _doubaoGuardStatusLbl, bDbGuardOn, bDbGuardOff });
+
+        _doubaoExtrasPanel.Controls.AddRange(new Control[] { dbWorkCard, dbGuardCard });
+        _actionButtons.AddRange(new[] { bDbOpenPref, bDbGuardOn, bDbGuardOff });
+
         // ── 依赖环境与工具页（6 行三列表格 + 4 按钮 + AI 命令预览） ────────
         _depsPanel = new Panel { Location = new Point(30, 88), Size = new Size(658, 536), BackColor = MainBg, Visible = false };
 
@@ -497,7 +541,7 @@ internal sealed class MainForm : Form
         {
             btnMin, btnCls, _rTitle, _rDesc,
             _agentInfoBox, _primaryBtn, _checkBtn, _pickDirBtn, _revertBtn, _restartProxyBtn, _launchBtn,
-            _agyExtrasPanel, _codexExtrasPanel, _depsPanel,
+            _agyExtrasPanel, _codexExtrasPanel, _doubaoExtrasPanel, _depsPanel,
             _logTitleLbl, _logWrap, _footerStatus, _progress
         });
 
@@ -526,17 +570,17 @@ internal sealed class MainForm : Form
 
     private NavWidgets CreateNavItem(Control parent, string key, string titleText, int top)
     {
-        var p = new Panel { Location = new Point(14, top), Size = new Size(210, 52), BackColor = SidebarBg, Cursor = Cursors.Hand };
+        var p = new Panel { Location = new Point(14, top), Size = new Size(210, 46), BackColor = SidebarBg, Cursor = Cursors.Hand };
         p.Paint += (_, e) =>
         {
             if (_activeKey == key)
             {
                 using var b = new SolidBrush(Color.White);
-                e.Graphics.FillRectangle(b, 0, 10, 3, p.Height - 20);
+                e.Graphics.FillRectangle(b, 0, 8, 3, p.Height - 16);
             }
         };
 
-        var dot = new Panel { Size = new Size(8, 8), Location = new Point(16, 22), BackColor = DotAmber };
+        var dot = new Panel { Size = new Size(8, 8), Location = new Point(16, 19), BackColor = DotAmber };
         dot.Paint += (_, e) =>
         {
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -545,8 +589,8 @@ internal sealed class MainForm : Form
             e.Graphics.FillEllipse(b, 0, 0, 7, 7);
         };
 
-        var title = new Label { Text = titleText, Font = new Font("Microsoft YaHei UI", 9.5f), ForeColor = TextSecondary, AutoSize = true, Location = new Point(32, 9), Cursor = Cursors.Hand };
-        var sub = new Label { Text = "检测中...", Font = new Font("Microsoft YaHei UI", 8f), ForeColor = TextMuted, AutoSize = true, Location = new Point(32, 29), Cursor = Cursors.Hand };
+        var title = new Label { Text = titleText, Font = new Font("Microsoft YaHei UI", 9.3f), ForeColor = TextSecondary, AutoSize = true, Location = new Point(32, 6), Cursor = Cursors.Hand };
+        var sub = new Label { Text = "检测中...", Font = new Font("Microsoft YaHei UI", 7.8f), ForeColor = TextMuted, AutoSize = true, Location = new Point(32, 25), Cursor = Cursors.Hand };
 
         void OnClick(object? s, EventArgs e) => SelectTab(key);
         p.Click += OnClick; dot.Click += OnClick; title.Click += OnClick; sub.Click += OnClick;
@@ -571,6 +615,7 @@ internal sealed class MainForm : Form
         bool isDeps = key == "deps";
         bool isAgy = key == "agy";
         bool isCodex = key == "codex";
+        bool isDoubao = key == "doubao";
 
         _agentInfoBox.Visible = !isDeps;
         _primaryBtn.Visible = !isDeps;
@@ -581,6 +626,7 @@ internal sealed class MainForm : Form
         _restartProxyBtn.Visible = isAgy;
         _agyExtrasPanel.Visible = isAgy;
         _codexExtrasPanel.Visible = isCodex;
+        _doubaoExtrasPanel.Visible = isDoubao;
         _depsPanel.Visible = isDeps;
         _logTitleLbl.Visible = !isDeps;
         _logWrap.Visible = !isDeps;
@@ -614,6 +660,15 @@ internal sealed class MainForm : Form
             _rTitle.Text = "Codex CLI";
             _rDesc.Text = "六层强化契约(指令+免审批+开发者层+AGENTS+4Hooks+规则放行) · 适配 GPT-6.2 / 6.3";
             _primaryBtn.Text = "一键集成 Codex";
+            _logTitleLbl.Location = new Point(30, 384);
+            _logWrap.Location = new Point(30, 408);
+            _logWrap.Size = new Size(658, 216);
+        }
+        else if (key == "doubao")
+        {
+            _rTitle.Text = "豆包桌面端 (Doubao)";
+            _rDesc.Text = "工作任务模式 CDP 自动写入偏好指令 + 共享知识库 · 可选普通对话请求层闭环守护";
+            _primaryBtn.Text = "一键集成豆包";
             _logTitleLbl.Location = new Point(30, 384);
             _logWrap.Location = new Point(30, 408);
             _logWrap.Size = new Size(658, 216);
@@ -712,6 +767,8 @@ internal sealed class MainForm : Form
         ("wb", false) => "一键集成 WorkBuddy",
         ("codex", true) => "一键升级 Codex",
         ("codex", false) => "一键集成 Codex",
+        ("doubao", true) => "一键升级豆包",
+        ("doubao", false) => "一键集成豆包",
         (_, true) => "一键升级 Antigravity",
         _ => "一键集成 Antigravity"
     };
@@ -765,22 +822,24 @@ internal sealed class MainForm : Form
             var tWb = Task.Run(() => { var h = HostLocator.LocateWorkBuddy(_integrators.WbManualDir); return (h, _integrators.QuickCheckWorkBuddy(h)); });
             var tAgy = Task.Run(() => { var h = HostLocator.LocateAntigravity(_integrators.AgyManualDir); return (h, _integrators.QuickCheckAntigravity(h)); });
             var tCodex = Task.Run(() => { var h = HostLocator.LocateCodex(_integrators.CodexManualDir); return (h, _integrators.CheckCodex(_ => { })); });
+            var tDoubao = Task.Run(() => { var h = HostLocator.LocateDoubao(_integrators.DoubaoManualDir); return (h, _integrators.QuickCheckDoubao(h)); });
             var tZh = Task.Run(() => _integrators.QuickCheckAntigravityZh());
 
             RenderDepsDetails();
-            await Task.WhenAll(tDsh, tWb, tAgy, tCodex, tZh);
+            await Task.WhenAll(tDsh, tWb, tAgy, tCodex, tDoubao, tZh);
 
             _lastHosts["dsh"] = tDsh.Result.h; UpdateState("dsh", tDsh.Result.Item2);
             _lastHosts["wb"] = tWb.Result.h; UpdateState("wb", tWb.Result.Item2);
             _lastHosts["agy"] = tAgy.Result.h; UpdateState("agy", tAgy.Result.Item2);
             _lastHosts["codex"] = tCodex.Result.h; UpdateState("codex", tCodex.Result.Item2);
+            _lastHosts["doubao"] = tDoubao.Result.h; UpdateState("doubao", tDoubao.Result.Item2);
 
             var rZh = tZh.Result;
             _zhStatusLbl.Text = (rZh.Success ? "● " : "○ ") + rZh.Summary;
             _zhStatusLbl.ForeColor = rZh.Success ? DotGreen : TextSecondary;
 
             sw.Stop();
-            AppendLog($"并行快检完成（{sw.ElapsedMilliseconds} ms） DSH={tDsh.Result.Item2.Success}  WB={tWb.Result.Item2.Success}  AGY={tAgy.Result.Item2.Success}  Codex={tCodex.Result.Item2.Success}  AGY中文={rZh.Success}");
+            AppendLog($"并行快检完成（{sw.ElapsedMilliseconds} ms） DSH={tDsh.Result.Item2.Success}  WB={tWb.Result.Item2.Success}  AGY={tAgy.Result.Item2.Success}  Codex={tCodex.Result.Item2.Success}  豆包={tDoubao.Result.Item2.Success}  AGY中文={rZh.Success}");
         }
         finally
         {
@@ -851,6 +910,7 @@ internal sealed class MainForm : Form
         "dsh" => RunActionAsync("DSH 一键集成", () => _integrators.IntegrateDsh(AppendLog), "dsh"),
         "wb" => RunActionAsync("WorkBuddy 一键集成", () => _integrators.IntegrateWorkBuddy(AppendLog), "wb"),
         "codex" => RunActionAsync("Codex 一键集成", () => _integrators.IntegrateCodex(AppendLog, _codexCyberRadio.Checked ? "cyber" : "general"), "codex"),
+        "doubao" => RunActionAsync("豆包桌面端一键集成", () => _integrators.IntegrateDoubao(AppendLog), "doubao"),
         _ => RunActionAsync("Antigravity 一键集成", () => _integrators.IntegrateAntigravity(AppendLog), "agy")
     };
 
@@ -859,6 +919,7 @@ internal sealed class MainForm : Form
         "dsh" => RunActionAsync("DSH 状态校验", () => _integrators.CheckDsh(AppendLog), "dsh"),
         "wb" => RunActionAsync("WorkBuddy 状态校验", () => _integrators.CheckWorkBuddy(AppendLog), "wb"),
         "codex" => RunActionAsync("Codex 状态校验", () => _integrators.CheckCodex(AppendLog), "codex"),
+        "doubao" => RunActionAsync("豆包状态校验", () => _integrators.CheckDoubao(AppendLog), "doubao"),
         _ => RunActionAsync("Antigravity 状态校验", () => _integrators.CheckAntigravity(AppendLog), "agy")
     };
 
@@ -867,6 +928,7 @@ internal sealed class MainForm : Form
         "dsh" => RunActionAsync("DSH 还原", () => _integrators.RevertDsh(AppendLog), "dsh"),
         "wb" => RunActionAsync("WorkBuddy 还原", () => _integrators.RevertWorkBuddy(AppendLog), "wb"),
         "codex" => RunActionAsync("Codex 还原", () => _integrators.RevertCodex(AppendLog), "codex"),
+        "doubao" => RunActionAsync("豆包还原", () => _integrators.RevertDoubao(AppendLog), "doubao"),
         _ => RunActionAsync("Antigravity 还原", () => _integrators.RevertAntigravity(AppendLog), "agy")
     };
 
@@ -898,6 +960,7 @@ internal sealed class MainForm : Form
         if (_activeKey == "dsh") _integrators.DshManualDir = dlg.SelectedPath;
         else if (_activeKey == "wb") _integrators.WbManualDir = dlg.SelectedPath;
         else if (_activeKey == "codex") _integrators.CodexManualDir = dlg.SelectedPath;
+        else if (_activeKey == "doubao") _integrators.DoubaoManualDir = dlg.SelectedPath;
         else _integrators.AgyManualDir = dlg.SelectedPath;
 
         AppendLog($"[目录] 已手动指定 ({_activeKey}): {dlg.SelectedPath}");

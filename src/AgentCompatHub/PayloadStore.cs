@@ -34,6 +34,7 @@ internal sealed class PayloadStore : IDisposable
     public string WbCoreDir => Path.Combine(PersistRoot, "wb-core");
     public string AgyCoreDir => Path.Combine(PersistRoot, "agy-core");
     public string AgyZhDir => Path.Combine(PersistRoot, "agy-zh");
+    public string DoubaoCoreDir => Path.Combine(PersistRoot, "doubao-core");
     public string DshOfflineScript => Path.Combine(PersistRoot, "dsh-core", "apply-offline.mjs");
     public string BuildId => _cacheSig;
 
@@ -461,6 +462,16 @@ internal sealed class PayloadStore : IDisposable
         if (File.Exists(script) && File.Exists(stampFile) && File.ReadAllText(stampFile).Trim() == BuildId) return;
         log("首次运行，正在初始化 WorkBuddy 核心模块...");
         ExtractTree("wb-core/", WbCoreDir);
+        File.WriteAllText(stampFile, BuildId, Encoding.UTF8);
+    }
+
+    public void EnsureDoubaoCore(Action<string> log)
+    {
+        string stampFile = System.IO.Path.Combine(DoubaoCoreDir, ".stamp");
+        string script = System.IO.Path.Combine(DoubaoCoreDir, "doubao_tool.py");
+        if (File.Exists(script) && File.Exists(stampFile) && File.ReadAllText(stampFile).Trim() == BuildId) return;
+        log("首次运行，正在初始化豆包桌面端双模式内核...");
+        ExtractTree("doubao-core/", DoubaoCoreDir);
         File.WriteAllText(stampFile, BuildId, Encoding.UTF8);
     }
 
