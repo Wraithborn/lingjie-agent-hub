@@ -46,11 +46,11 @@ internal sealed class Integrators
 
     private static readonly Dictionary<string, string> CurrentEngineVersions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["dsh"] = "1.0.8-dsh196",
-        ["wb"] = "1.0.1-wb42",
-        ["agy"] = "1.0.1-agy360-fixbadge",
-        ["codex"] = "1.0.8-codex63-astra",
-        ["doubao"] = "1.0.8-db-3ch"
+        ["dsh"] = "1.0.8-dsh",
+        ["wb"] = "1.0.1-wb",
+        ["agy"] = "1.0.1-agy",
+        ["codex"] = "1.0.8-codex",
+        ["doubao"] = "1.0.8-doubao"
     };
 
     private int GetAgyGatewayPort()
