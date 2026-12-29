@@ -42,7 +42,7 @@ internal sealed class Integrators
     // 0. 双版本指纹存储与毫秒级纯 C# 快检（启动刷新专用：0 外部进程、0 载荷解压）
     // =========================================================================
 
-    private const string CurrentAppVersion = "v1.0.11";
+    private const string CurrentAppVersion = "v1.0.10+";
 
     private static readonly Dictionary<string, string> CurrentEngineVersions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -50,7 +50,7 @@ internal sealed class Integrators
         ["wb"] = "1.0.9-wb",
         ["agy"] = "1.0.10-agy",
         ["codex"] = "1.0.10-codex",
-        ["doubao"] = "1.0.11-doubao"
+        ["doubao"] = "1.0.10+-doubao"
     };
 
     private int GetAgyGatewayPort()
