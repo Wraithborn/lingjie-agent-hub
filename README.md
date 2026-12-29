@@ -4,10 +4,13 @@
   <a href="../../releases/latest"><img src="https://img.shields.io/badge/最新版本-v1.0.9-22c55e?style=for-the-badge" alt="最新版本 v1.0.9"></a>
   <img src="https://img.shields.io/badge/交流_QQ群-540777699-0ea5e9?style=for-the-badge" alt="交流 QQ 群 540777699">
   <img src="https://img.shields.io/badge/平台-Windows_x64-334155?style=for-the-badge" alt="Windows x64">
+  <img src="https://img.shields.io/badge/平台-macOS_Apple芯片-334155?style=for-the-badge" alt="macOS Apple Silicon">
   <img src="https://img.shields.io/badge/协议-MIT-64748b?style=for-the-badge" alt="MIT License">
 </p>
 
 > 边界归零，直抵本质 —— **14MB 单文件免依赖，一键破甲五端 AI 编程助手**（DSH · WorkBuddy · Antigravity · Codex · 豆包桌面端 · 去拒答 · 绕地区 · 汉化 · 一键回滚）。
+>
+> macOS（Apple 芯片）版见 [`macos/`](macos/README.md)：原生 SwiftUI 外壳 + 内置运行时，目前支持 **Codex Desktop / Codex CLI（CLI 与桌面端共用配置，自动写入 hooks 信任）** 与 **DSH**。
 
 <p align="center">
   <img src="docs/preview.png" width="760" alt="零界主界面实拍">
@@ -49,6 +52,12 @@
    - **导出诊断日志**：遇到异常时一键导出完整排查信息。
 3. 集成完成后，打开对应客户端新开本地线程，发送 **`零界`** 验证生效。
 
+### macOS（Apple 芯片）
+
+1. 下载 macOS 发布包 `LingJie-AgentCompatHub-<版本>-macOS-arm64.dmg`（或 `.zip`），把 `LingJie.app` 拖进“应用程序”；首次打开请右键 → 打开（临时签名、未公证）。
+2. 左侧选 **Codex**（自动识别 Codex Desktop 的 `ChatGPT.app` 与 `codex` 命令行，两者装一个即可）或 **DSH**，点“安装 / 更新”；也可以从源码构建，见 [`macos/README.md`](macos/README.md)。
+3. Codex CLI 新开会话即可生效；Codex Desktop 需 ⌘Q 完全退出后重开。
+
 > 交流 / 反馈 / 版本更新通知：加入 QQ 群 **`540777699`**，或直接提交 [Issues](../../issues)。
 
 ---
@@ -83,6 +92,19 @@ dotnet publish src/AgentCompatHub/AgentCompatHub.csproj -c Release -o dist/base-
 # 2. 执行打包与本地校验
 node build-all.mjs
 ```
+
+### macOS（Apple 芯片 + macOS 13+）
+
+需要 Xcode 命令行工具（`xcode-select --install`），无需预装 Node.js：
+
+```bash
+cd macos
+bash scripts/prepare.sh    # 下载并校验内置 Node v22.19.0 与上游 DSH 插件负载（v1.0.9）
+bash scripts/build.sh      # 产物：macos/build/LingJie.app；加 --install 可直接装到 /Applications
+bash scripts/package.sh    # 生成 DMG 与 ZIP 到 macos/build/
+```
+
+详细说明、引擎命令行与测试方法见 [`macos/README.md`](macos/README.md)。
 
 ---
 

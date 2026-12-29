@@ -40,3 +40,9 @@ upstream-tracker.json
 Thumbs.db
 Desktop.ini
 *.log
+
+# macOS build outputs & fetched dependencies (regenerate with macos/scripts/prepare.sh)
+macos/build/
+macos/Resources/runtime/
+macos/Resources/payload/dsh/
+.DS_Store

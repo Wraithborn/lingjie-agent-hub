@@ -1,0 +1,24 @@
+零界 · AgentCompatHub for macOS（1.0.9）
+适用：Apple 芯片（M1/M2/M3/M4 等）的 Mac，macOS 13 或更高。本包不含 Intel 版。
+
+一、安装
+1. 把左边的 LingJie.app 拖进右边的 Applications（应用程序）文件夹。
+2. 首次打开：在“应用程序”里右键点 LingJie → “打开” → 再点“打开”。
+   系统提示“无法验证开发者”是正常的：本安装包只用了临时签名、没有苹果公证。
+   如果仍被拦住：到“系统设置 → 隐私与安全性”，页面底部点“仍要打开”。
+3. 打开 LingJie 后，左侧选目标工具：
+   · DSH（DeepSeek Harness）：直接点“安装 / 更新”。
+   · Codex：支持 Codex Desktop（ChatGPT 桌面端）和 codex 命令行，两者装好任意一个就行，不用都装。
+     面板会分别显示“Codex Desktop”（版本、内置 CLI、是否正在运行）和“Codex CLI”的检测结果。
+     点“安装 / 更新”即可。桌面端与 CLI 共用 ~/.codex 文件夹，装一次两边同时生效；
+     安装程序会自动把零界的 4 条 hooks 写进 Codex 的信任记录，不用再去 Codex 里手动点 Trust。
+4. 生效：Codex CLI 开新会话即可；Codex Desktop 请完全退出（⌘Q）后重新打开，安装前已开着的窗口要重启才会读取新配置。
+5. 想撤掉零界的改动：在 LingJie 里选对应工具，点“还原 / 卸载”。只撤零界写入的内容，Codex 自己运行产生的数据不会动。
+
+二、包含什么
+· LingJie.app：SwiftUI 界面 + 集成引擎 + 内置 Node 运行时 + 上游插件负载。
+· Codex 支持（CLI + 桌面端共用）：指令层（通用 / 安全逆向双预设）、工作规则（AGENTS.md 与命令行放行规则）、4 个 hooks（会话开始 / 提交提示词 / 压缩前 / 结束前检查）、技能库同步、hooks 自动信任。
+· DSH 支持：插件安装 / 状态校验 / 一键还原。
+
+三、从源码自己编译
+本目录之外的仓库源码见 macos/README.md：在 Mac 上执行 `cd macos && bash scripts/prepare.sh && bash scripts/build.sh` 即可编出同样的 LingJie.app；`bash scripts/package.sh` 可打出 DMG 与 ZIP。
