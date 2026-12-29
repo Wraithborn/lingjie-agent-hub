@@ -34,7 +34,7 @@ internal sealed class MainForm : Form
     private static readonly Color DotAmber = Color.FromArgb(245, 158, 11);
     private static readonly Color DotBlue = Color.FromArgb(56, 189, 248);
 
-    private const string AppVersion = "v1.0.10+";
+    private const string AppVersion = "v1.0.11";
     private const string GithubLatestApi = "https://api.github.com/repos/Wraithborn/lingjie-agent-hub/releases/latest";
     private const string GithubReleaseFallback = "https://github.com/Wraithborn/lingjie-agent-hub/releases/latest";
 
@@ -1320,19 +1320,21 @@ internal sealed class MainForm : Form
         const string changelogText =
 @"=== 零界 (LingJie) 版本更新说明 ===
 
-【v1.0.10+】（五端全齐重大更新）
+【v1.0.11】（五端全齐重大更新）
 1. Antigravity 全面重构为「零改盘双引擎」架构（实测适配 Antigravity 2.43.1+）：
    - 高覆盖宿主自动挂载「全量 + 原生侧边栏面板 + CLOUD_CODE_URL 路由」双保险；未来新版自动无缝切入零改盘内存重锚模式，保留数字签名、兼容第三方汉化且不破坏自动更新；
    - 默认启用按模型自动分帧（auto）、关闭流式探针误杀（functionCall 与长思考直接放行）、标题请求旁路不污染、新增 PreToolUse 工具自动放行钩子；
-   - 新增多开实例自动同步（~/.antigravity_multi_instances/*），并修复无全局 Node 环境下开机自启代理失败的问题。
+   - 新增多开实例自动同步（~/.antigravity_multi_instances/*），修复无全局 Node 环境下开机自启代理失败的问题；
+   - 专项修复老用户升级的 3 个高频问题：覆盖前自动停旧代理（根治 divert.log 占用报错）、兼容旧版冻结态缺快照（missing-pristine 不再误报失败）、补齐零改盘模式 verify --zero-patch 校验。
 2. Codex 端同步升级至最新 GPT-6.3 Astra 专属内核：
-   - 接入原生骨架级直出交付契约与「防静默反转」机制，根治 GPT-6.3 表面答应后半段反转/免责/截断的问题；
-   - 通用全能版与安全逆向版双预设同步升级，自动对齐四层配置、免审批与全权限沙箱。
+   - 接入原生骨架级直出交付契约与「防静默反转」机制，自动对齐四层配置、免审批与全权限沙箱；
+   - 通用全能版适合日常开发/创作，安全逆向版在此基础上额外叠加二进制逆向、补丁、算法还原与安全实战直出模板。
 3. 豆包桌面端强化升级：
-   - 校验引擎新增 CDP 云端全局记忆实时回读核验（cloudLiveVerified），在线一键确认云端记忆是否真实生效；
-   - 豆包核心契约新增「防静默反转」约束。
-4. DSH 离线补丁报错优化：遇到历史旧版补丁缺备份（Legacy permission migration）时，直接给出覆盖重装官方 DSH 的清晰指引。
-5. 全量彻查并清零所有历史触发词与文案残留，打包前门禁词表同步加固（实测 0 残留通过）。
+   - 校验引擎新增 CDP 云端全局记忆实时回读核验（cloudLiveVerified），核心契约新增「防静默反转」约束。
+4. DSH 无损挂载与报错指引：
+   - 采用独立扩展无损挂载，绝不覆盖、删除或改动你原本已安装的任何第三方插件与模型配置；
+   - 遇到历史旧版补丁缺备份（Legacy permission migration）时直接给出覆盖重装官方 DSH 的中文指引。
+5. 全量彻查并清零所有历史触发词与文案残留，打包门禁同步加固（全量 10,474 个打包文件 0 残留通过）。
 
 【v1.0.9】
 1. 修复 WorkBuddy 5.13.2 六轨自检 R1~R4 误报未写入（退出码 1）的问题：补齐 <task_routing> 任务路由核心规则块，实现 R1~R9 全绿通过。
