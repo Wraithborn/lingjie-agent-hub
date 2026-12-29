@@ -50,8 +50,43 @@ internal sealed class PayloadStore : IDisposable
         _isLzma = isLzma;
         _edition = edition;
         _cacheSig = cacheSig;
+        PersistRoot = ResolveWritablePersistRoot(exeDir);
+    }
+
+    private static string ResolveWritablePersistRoot(string exeDir)
+    {
         string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        PersistRoot = Path.Combine(localAppData, "AgentCompatHub");
+        string[] candidates =
+        {
+            Path.Combine(localAppData, "AgentCompatHub"),
+            Path.Combine(exeDir, ".lingjie-data"),
+            Path.Combine(Path.GetTempPath(), "LingJieHub")
+        };
+
+        foreach (string dir in candidates)
+        {
+            if (IsDirectoryWritable(dir)) return dir;
+        }
+        return candidates[0];
+    }
+
+    private static bool IsDirectoryWritable(string root)
+    {
+        try
+        {
+            Directory.CreateDirectory(root);
+            string probeDir = Path.Combine(root, ".write-probe");
+            Directory.CreateDirectory(probeDir);
+            string probeFile = Path.Combine(probeDir, "ok.tmp");
+            File.WriteAllText(probeFile, "1", Encoding.UTF8);
+            File.Delete(probeFile);
+            Directory.Delete(probeDir, false);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static bool TryOpen(string exePath, out PayloadStore? store, out string error)
