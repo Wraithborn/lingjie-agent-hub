@@ -34,7 +34,7 @@ internal sealed class MainForm : Form
     private static readonly Color DotAmber = Color.FromArgb(245, 158, 11);
     private static readonly Color DotBlue = Color.FromArgb(56, 189, 248);
 
-    private const string AppVersion = "v1.0.10";
+    private const string AppVersion = "v1.0.11";
     private const string GithubLatestApi = "https://api.github.com/repos/Wraithborn/lingjie-agent-hub/releases/latest";
     private const string GithubReleaseFallback = "https://github.com/Wraithborn/lingjie-agent-hub/releases/latest";
 
@@ -1319,6 +1319,12 @@ internal sealed class MainForm : Form
     {
         const string changelogText =
 @"=== 零界 (LingJie) 版本更新说明 ===
+
+【v1.0.11】（五端全齐重大更新）
+1. 豆包桌面端强化升级：
+   - 校验引擎新增 CDP 云端全局记忆实时回读核验（cloudLiveVerified），在线一键确认云端记忆是否真实生效；
+   - 豆包核心契约新增「防静默反转」约束，避免前半段答应、后半段突然科普或免责。
+2. 完整包含 v1.0.10 全部重大升级（Antigravity 2.43.1+ 零改盘双引擎、Codex GPT-6.3 Astra 专属内核、DSH 老补丁报错指引、全量 0 残留门禁）。
 
 【v1.0.10】（重大更新）
 1. Antigravity 全面重构为「零改盘双引擎」架构（实测适配 Antigravity 2.43.1+）：
