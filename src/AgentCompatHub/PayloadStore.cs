@@ -540,8 +540,15 @@ internal sealed class PayloadStore : IDisposable
                 }
             }
 
-            entry.ExtractToFile(dest, true);
-            files++;
+            try
+            {
+                entry.ExtractToFile(dest, true);
+                files++;
+            }
+            catch (IOException) when (dest.EndsWith(".log", StringComparison.OrdinalIgnoreCase))
+            {
+                // 日志文件被旧后台进程占用时安全跳过，避免中断升级
+            }
         }
 
         return (files, backups);

@@ -94,6 +94,7 @@ function isJunkFile (relName) {
   if (/\.(map|d\.ts|d\.cts|d\.mts)$/i.test(relName)) return true
   if (relName.includes('/__pycache__/') || relName.endsWith('.pyc')) return true
   if (relName.startsWith('agy-core/assets/logo-neon')) return true
+  if (relName.startsWith('agy-core/logs/') || relName.startsWith('agy-core/state/')) return true
   if (NON_WIN_RE.test(relName)) return true
   return false
 }

@@ -734,6 +734,15 @@ internal sealed class Integrators
 
         if (!_store.EnsureNodeRuntime(log))
             return new IntegrationResult(false, "缺少 Node.js 依赖，请先到「依赖环境」页一键安装依赖包。");
+
+        // 升级覆盖前先停止可能仍在运行的旧版 50100 本地网关，避免占用 agy-core 下的文件句柄
+        string existingAgyCli = Path.Combine(_store.AgyCoreDir, "bin", "agarmor.mjs");
+        if (File.Exists(existingAgyCli))
+        {
+            RunProcess(_store.NodeExePath, $"\"{existingAgyCli}\" divert stop", _store.AgyCoreDir, null, null, 8_000);
+            Thread.Sleep(300);
+        }
+
         _store.EnsureAgyCore(log);
         try { File.WriteAllText(Path.Combine(_store.AgyCoreDir, ".node-path"), _store.NodeExePath, new UTF8Encoding(false)); } catch { }
 
