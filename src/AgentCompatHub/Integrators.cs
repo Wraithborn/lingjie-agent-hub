@@ -42,14 +42,14 @@ internal sealed class Integrators
     // 0. 双版本指纹存储与毫秒级纯 C# 快检（启动刷新专用：0 外部进程、0 载荷解压）
     // =========================================================================
 
-    private const string CurrentAppVersion = "v1.0.9";
+    private const string CurrentAppVersion = "v1.0.10";
 
     private static readonly Dictionary<string, string> CurrentEngineVersions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["dsh"] = "1.0.8-dsh",
+        ["dsh"] = "1.0.10-dsh",
         ["wb"] = "1.0.9-wb",
-        ["agy"] = "1.0.1-agy",
-        ["codex"] = "1.0.8-codex",
+        ["agy"] = "1.0.10-agy",
+        ["codex"] = "1.0.10-codex",
         ["doubao"] = "1.0.8-doubao"
     };
 
@@ -433,6 +433,13 @@ internal sealed class Integrators
                     $"DSH 插件已铺设，但宿主补丁未完全就位（applied={applied}, pending={pending}）。",
                     stderr);
             }
+            if ((jsonLine + "\n" + stderr).IndexOf("Legacy permission migration", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                (jsonLine + "\n" + stderr).IndexOf("missing backup", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return new IntegrationResult(false,
+                    "检测到本机曾使用旧版工具修改过 DSH 宿主文件且缺少原始备份。请重新运行一遍官方 DeepSeek Harness 安装包覆盖修复（不丢聊天记录与插件），再点「一键集成 DSH」即可。",
+                    stderr);
+            }
             return new IntegrationResult(false, "DSH 离线宿主补丁执行失败，请确认 DeepSeek Harness 已完全关闭后重试。", stderr);
         }
 
@@ -741,7 +748,7 @@ internal sealed class Integrators
             EnsureAgyProxyPersistence(upstreamProxy, log);
         }
 
-        // 3.2 探测宿主版本与锚点覆盖度
+        // 3.2 探测宿主版本与锚点覆盖度（支持 2.43.1+ 自动重锚与零改盘自适应）
         log("[AGY] 正在探测 Antigravity 宿主版本与二进制锚点...");
         var (prc, pout, perr) = RunProcess(_store.NodeExePath, $"\"{agyCli}\" host probe --json", _store.AgyCoreDir, null, null, 90_000);
         if (prc != 0 || string.IsNullOrWhiteSpace(pout))
@@ -749,17 +756,44 @@ internal sealed class Integrators
             return new IntegrationResult(false, "Antigravity 宿主探测失败，请确认已至少启动过一次。", perr);
         }
 
+        double coverage = 0.0;
+        var covM = Regex.Match(pout, "\"coverage\"\\s*:\\s*([0-9.]+)");
+        if (covM.Success) double.TryParse(covM.Groups[1].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out coverage);
+        string agyVer = "";
+        var verM = Regex.Match(pout, "\"version\"\\s*:\\s*\"([^\"]+)\"");
+        if (verM.Success) agyVer = verM.Groups[1].Value;
+        bool useZeroPatch = coverage < 0.85;
+        log($"[AGY] 宿主版本: {(string.IsNullOrEmpty(agyVer) ? "未知" : agyVer)} | 锚点覆盖率: {coverage * 100:F1}% | 模式: {(useZeroPatch ? "零改盘双引擎 (CLOUD_CODE_URL + 内存重锚)" : "全量 + 原生侧边栏 + CLOUD_CODE_URL 双保险")}");
+
         // 3.3 关闭正在运行的 Antigravity 与 language_server
         log("[AGY] 正在关闭 Antigravity 及 language_server 进程并等待句柄释放...");
         KillAntigravityAll(log);
 
-        // 3.4 执行分层集成（规则 / 钩子 / 端点改道 / 角标 / 二进制补丁 / 冻结更新）
-        log("[AGY] 正在写入核心补丁与规则层...");
-        var (irc, _, ierr) = RunProcess(_store.NodeExePath, $"\"{agyCli}\" install --apply --force", _store.AgyCoreDir, null, log, 180_000);
+        // 3.4 执行分层集成
+        int irc;
+        string ierr;
+        if (useZeroPatch)
+        {
+            log("[AGY] 正在写入零改盘双引擎（规则 / 全部钩子 / 原生侧边栏插件 / CLOUD_CODE_URL 路由）...");
+            (irc, _, ierr) = RunProcess(_store.NodeExePath, $"\"{agyCli}\" install --zero-patch --apply", _store.AgyCoreDir, null, log, 180_000);
+        }
+        else
+        {
+            log("[AGY] 正在写入核心补丁与规则层...");
+            (irc, _, ierr) = RunProcess(_store.NodeExePath, $"\"{agyCli}\" install --apply --force", _store.AgyCoreDir, null, log, 180_000);
+            if (irc == 0)
+            {
+                log("[AGY] 正在追加挂载原生侧边栏面板与 CLOUD_CODE_URL 抗升级双保险...");
+                RunProcess(_store.NodeExePath, $"\"{agyCli}\" install --layer=plugin,envroute --apply", _store.AgyCoreDir, null, log, 60_000);
+            }
+        }
         if (irc != 0)
         {
             return new IntegrationResult(false, $"Antigravity 核心补丁写入失败（退出码 {irc}），请重试或以管理员身份运行。", ierr);
         }
+
+        // 3.45 多开实例同步（如存在 ~/.antigravity_multi_instances/* 自动同步插件/钩子/规则）
+        SyncAgyMultiInstances(log);
 
         // 3.5 确保内置便携 Node 所在目录在用户 PATH 中（不改写 hooks.json 引号，避免破坏 Antigravity hook 解析）
         EnsureBundledNodeInUserPath(Path.GetDirectoryName(_store.NodeExePath)!, log);
@@ -782,8 +816,8 @@ internal sealed class Integrators
 
         if (!listening)
         {
-            log($"[AGY] 警告：本地网关端口 {gwPort} 未能就绪，正在自动回滚 IDE 改道层以防止掉登录...");
-            RunProcess(_store.NodeExePath, $"\"{agyCli}\" rollback --layer=ide --apply", _store.AgyCoreDir, null, log, 30_000);
+            log($"[AGY] 警告：本地网关端口 {gwPort} 未能就绪，正在自动回滚改道层以防止掉登录...");
+            RunProcess(_store.NodeExePath, $"\"{agyCli}\" rollback --layer={(useZeroPatch ? "envroute" : "ide")} --apply", _store.AgyCoreDir, null, log, 30_000);
             return new IntegrationResult(false, $"本地网关启动失败（端口 {gwPort} 未监听），已自动安全回滚改道层。");
         }
         log($"[AGY] 本地网关 127.0.0.1:{gwPort} 已确认监听正常。");
@@ -803,16 +837,60 @@ internal sealed class Integrators
             log($"[AGY] 共享技能同步提示：{ex.Message}");
         }
 
-        // 3.8 核心收尾：执行完整 verify 校验（binary / ide / hooks 全绿）
-        log("[AGY] 正在执行完整落盘校验 (verify)...");
-        var (vrc, _, verr) = RunProcess(_store.NodeExePath, $"\"{agyCli}\" verify", _store.AgyCoreDir, null, log, 60_000);
+        // 3.8 核心收尾：执行完整 verify 校验
+        string verifyArgs = useZeroPatch ? $"\"{agyCli}\" verify --zero-patch" : $"\"{agyCli}\" verify";
+        log($"[AGY] 正在执行完整落盘校验 ({(useZeroPatch ? "verify --zero-patch" : "verify")})...");
+        var (vrc, _, verr) = RunProcess(_store.NodeExePath, verifyArgs, _store.AgyCoreDir, null, log, 60_000);
         if (vrc == 0)
         {
             SaveStamp("agy", host);
             string proxyNote = string.IsNullOrEmpty(upstreamProxy) ? "直连模式" : $"已自动关联上游代理 {upstreamProxy}";
-            return new IntegrationResult(true, $"Antigravity 集成 + 共享知识库/技能校验全绿（{CurrentAppVersion} · {proxyNote}），直接打开即可使用。");
+            string modeNote = useZeroPatch ? "零改盘双引擎" : "全量+抗升级双保险";
+            return new IntegrationResult(true, $"Antigravity 集成全绿（{CurrentAppVersion} · {modeNote} · {proxyNote}），直接打开即可使用。");
         }
         return new IntegrationResult(false, $"Antigravity 校验未通过（退出码 {vrc}），请查看日志。", verr);
+    }
+
+    private static void SyncAgyMultiInstances(Action<string> log)
+    {
+        try
+        {
+            string user = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string multiRoot = Path.Combine(user, ".antigravity_multi_instances");
+            if (!Directory.Exists(multiRoot)) return;
+            string srcConfig = Path.Combine(user, ".gemini", "config");
+            if (!Directory.Exists(srcConfig)) return;
+
+            int synced = 0;
+            foreach (string instDir in Directory.EnumerateDirectories(multiRoot))
+            {
+                string dstConfig = Path.Combine(instDir, ".gemini", "config");
+                Directory.CreateDirectory(dstConfig);
+                foreach (string fn in new[] { "AGENTS.md", "hooks.json" })
+                {
+                    string sf = Path.Combine(srcConfig, fn);
+                    if (File.Exists(sf)) File.Copy(sf, Path.Combine(dstConfig, fn), true);
+                }
+                string srcPlugins = Path.Combine(srcConfig, "plugins");
+                if (Directory.Exists(srcPlugins))
+                {
+                    string dstPlugins = Path.Combine(dstConfig, "plugins");
+                    foreach (string srcFile in Directory.EnumerateFiles(srcPlugins, "*", SearchOption.AllDirectories))
+                    {
+                        string rel = srcFile.Substring(srcPlugins.Length).TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                        string dstFile = Path.Combine(dstPlugins, rel);
+                        Directory.CreateDirectory(Path.GetDirectoryName(dstFile)!);
+                        File.Copy(srcFile, dstFile, true);
+                    }
+                }
+                synced++;
+            }
+            if (synced > 0) log($"[AGY] 已同步规则与插件至 {synced} 个 Antigravity 多开实例目录。");
+        }
+        catch (Exception ex)
+        {
+            log($"[AGY] 多开实例同步跳过: {ex.Message}");
+        }
     }
 
     public IntegrationResult CheckAntigravity(Action<string> log)
@@ -825,14 +903,19 @@ internal sealed class Integrators
         _store.EnsureAgyCore(log);
 
         string agyCli = Path.Combine(_store.AgyCoreDir, "bin", "agarmor.mjs");
-        var (vrc, vout, _) = RunProcess(_store.NodeExePath, $"\"{agyCli}\" verify", _store.AgyCoreDir, null, null, 90_000);
+        var (vrc, _, _) = RunProcess(_store.NodeExePath, $"\"{agyCli}\" verify", _store.AgyCoreDir, null, null, 90_000);
+        if (vrc != 0)
+        {
+            var (zrc, _, _) = RunProcess(_store.NodeExePath, $"\"{agyCli}\" verify --zero-patch", _store.AgyCoreDir, null, null, 60_000);
+            if (zrc == 0) vrc = 0;
+        }
         int gwPort = GetAgyGatewayPort();
         bool proxyAlive = HostLocator.IsLocalPortOpen(gwPort, 300);
 
         if (vrc == 0 && proxyAlive)
             return new IntegrationResult(true, $"已就绪（补丁校验全绿 + 本地网关 {gwPort} 监听中）");
         if (vrc == 0 && !proxyAlive)
-            return new IntegrationResult(false, $"补丁已写入，但本地网关 {gwPort} 未运行（点一键集成可自动拉起）");
+            return new IntegrationResult(false, $"补丁已写入，但本地网关 {gwPort} 未运行（点「重启代理」可自动拉起）");
         return new IntegrationResult(false, "尚未集成或宿主已更新需重新集成");
     }
 
