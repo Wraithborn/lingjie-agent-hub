@@ -542,12 +542,21 @@ internal sealed class PayloadStore : IDisposable
 
             try
             {
+                if (File.Exists(dest))
+                {
+                    try { File.SetAttributes(dest, FileAttributes.Normal); } catch { }
+                }
                 entry.ExtractToFile(dest, true);
                 files++;
             }
             catch (IOException) when (dest.EndsWith(".log", StringComparison.OrdinalIgnoreCase))
             {
                 // 日志文件被旧后台进程占用时安全跳过，避免中断升级
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                throw new UnauthorizedAccessException(
+                    $"写入目录受阻（{dest}）：请点击左下角「以管理员重启（提权）」后重试；若仍报错，请检查杀毒软件/Windows Defender 是否拦截了 {targetRoot}。", ex);
             }
         }
 
