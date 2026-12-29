@@ -1,7 +1,7 @@
 # 零界 (LingJie)
 
 <p align="left">
-  <a href="../../releases/latest"><img src="https://img.shields.io/badge/最新版本-v1.0.8-22c55e?style=for-the-badge" alt="最新版本 v1.0.8"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/最新版本-v1.0.9-22c55e?style=for-the-badge" alt="最新版本 v1.0.9"></a>
   <img src="https://img.shields.io/badge/交流_QQ群-540777699-0ea5e9?style=for-the-badge" alt="交流 QQ 群 540777699">
   <img src="https://img.shields.io/badge/平台-Windows_x64-334155?style=for-the-badge" alt="Windows x64">
   <img src="https://img.shields.io/badge/协议-MIT-64748b?style=for-the-badge" alt="MIT License">
@@ -41,7 +41,7 @@
 
 ## 下载与使用
 
-1. 前往 [Releases](../../releases) 下载最新的 **`零界-v1.0.8.exe`**（附 `SHA256` 校验值）。**切勿点绿色 `Code -> Download ZIP`（那是源码包）。**
+1. 前往 [Releases](../../releases) 下载最新的 **`零界-v1.0.9.exe`**（附 `SHA256` 校验值）。**切勿点绿色 `Code -> Download ZIP`（那是源码包）。**
 2. 双击运行，左侧选择目标端：
    - **一键集成 / 一键升级**：自动探测安装目录、依赖运行时并完成配置与校验。
    - **校验状态**：复核当前落盘状态。

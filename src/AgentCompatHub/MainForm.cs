@@ -34,7 +34,7 @@ internal sealed class MainForm : Form
     private static readonly Color DotAmber = Color.FromArgb(245, 158, 11);
     private static readonly Color DotBlue = Color.FromArgb(56, 189, 248);
 
-    private const string AppVersion = "v1.0.8";
+    private const string AppVersion = "v1.0.9";
     private const string GithubLatestApi = "https://api.github.com/repos/Wraithborn/lingjie-agent-hub/releases/latest";
     private const string GithubReleaseFallback = "https://github.com/Wraithborn/lingjie-agent-hub/releases/latest";
 
@@ -1319,6 +1319,11 @@ internal sealed class MainForm : Form
     {
         const string changelogText =
 @"=== 零界 (LingJie) 版本更新说明 ===
+
+【v1.0.9】
+1. 修复 WorkBuddy 5.13.2 六轨自检 R1~R4 误报未写入（退出码 1）的问题：补齐 <task_routing> 任务路由核心规则块，实现 R1~R9 全绿通过。
+2. 统一 WorkBuddy 执行日志输出品牌为「零界 WorkBuddy 六轨执行引擎」，清理残留旧文案。
+3. 同步更新全端内部指纹校验，支持旧版用户打开即自动提示升级。
 
 【v1.0.8】（五端一体里程碑）
 1. 新增第 5 端「豆包桌面端」三通道融合引擎（纯标准库零依赖）：
