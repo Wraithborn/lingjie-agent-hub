@@ -1,0 +1,34 @@
+# 零界 Codex 引擎测试夹具（全部为虚构值，含用户原有配置样式：注释、顶层键、features、hooks.state、MCP）
+model = "gpt-5-codex"
+model_provider = "local-gateway"
+model_reasoning_effort = "medium"
+sandbox_mode = "workspace-write"
+approval_policy = "on-request"
+# 本地模型网关（虚构）
+openai_base_url = "http://127.0.0.1:3425/v1"
+service_tier = "default"
+
+[tui]
+screen_reader_detection_done = true
+
+[model_providers.local-gateway]
+name = "local-gateway"
+base_url = "http://127.0.0.1:3425/v1"
+wire_api = "responses"
+experimental_bearer_token = "dummy-token"
+http_headers = { "x-example" = "dummy" }
+
+[features]
+memories = true
+
+[hooks.state."/Users/example/.codex/hooks.json:pre_tool_use:0:0"]
+trusted_hash = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+
+[sandbox_workspace_write]
+writable_roots = ["/Users/example/projects/demo"]
+network_access = false
+
+[mcp_servers.demo]
+command = "/usr/bin/true"
+args = ["mcp"]
+default_tools_approval_mode = "auto"
