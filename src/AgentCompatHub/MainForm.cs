@@ -34,7 +34,7 @@ internal sealed class MainForm : Form
     private static readonly Color DotAmber = Color.FromArgb(245, 158, 11);
     private static readonly Color DotBlue = Color.FromArgb(56, 189, 248);
 
-    private const string AppVersion = "v1.0.11";
+    private const string AppVersion = "v1.0.12";
     private const string GithubLatestApi = "https://api.github.com/repos/Wraithborn/lingjie-agent-hub/releases/latest";
     private const string GithubReleaseFallback = "https://github.com/Wraithborn/lingjie-agent-hub/releases/latest";
 
@@ -347,37 +347,37 @@ internal sealed class MainForm : Form
         _agyExtrasPanel.Controls.AddRange(new Control[] { regCard, zhCard });
         _actionButtons.AddRange(new[] { bRegGo, bRegChk, bRegRev, bZhGo, bZhChk, bZhRev });
 
-        // ── Codex 专属双卡（左：内置双预设切换，右：GPT-6.3 外部指令热导入） ──
+        // ── Codex 专属双卡（左：选模式，右：可选自定义导入） ──
         _codexExtrasPanel = new Panel { Location = new Point(30, 258), Size = new Size(658, 114), BackColor = MainBg, Visible = false };
 
-        var cxPresetCard = new Panel { Location = new Point(0, 0), Size = new Size(323, 114), BackColor = CardBg };
+        var cxPresetCard = new Panel { Location = new Point(0, 0), Size = new Size(340, 114), BackColor = CardBg };
         cxPresetCard.Paint += (_, e) => { using var p = new Pen(BorderColor, 1); e.Graphics.DrawRectangle(p, 0, 0, cxPresetCard.Width - 1, cxPresetCard.Height - 1); };
-        var cxPresetTitle = new Label { Text = "内置指令预设（model_instructions_file）", Font = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
-        _codexGeneralRadio = new RadioButton { Text = "通用全能版 (GPT-6.2 / 6.3)", Checked = true, ForeColor = TextPrimary, BackColor = CardBg, Font = new Font("Microsoft YaHei UI", 8.5f), AutoSize = true, Location = new Point(16, 42) };
-        _codexCyberRadio = new RadioButton { Text = "安全逆向版 (GPT-6.2 / 6.3)", Checked = false, ForeColor = TextPrimary, BackColor = CardBg, Font = new Font("Microsoft YaHei UI", 8.5f), AutoSize = true, Location = new Point(16, 72) };
+        var cxPresetTitle = new Label { Text = "选一套模式（已内置最新 GPT-6.3 内核）", Font = new Font("Microsoft YaHei UI", 9.0f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
+        _codexGeneralRadio = new RadioButton { Text = "通用全能版 — 日常开发/写作/问答（推荐）", Checked = true, ForeColor = TextPrimary, BackColor = CardBg, Font = new Font("Microsoft YaHei UI", 8.3f), AutoSize = true, Location = new Point(14, 42) };
+        _codexCyberRadio = new RadioButton { Text = "安全逆向版 — 叠加逆向/补丁/CTF 模板", Checked = false, ForeColor = TextPrimary, BackColor = CardBg, Font = new Font("Microsoft YaHei UI", 8.3f), AutoSize = true, Location = new Point(14, 72) };
         cxPresetCard.Controls.AddRange(new Control[] { cxPresetTitle, _codexGeneralRadio, _codexCyberRadio });
 
-        var cxHotCard = new Panel { Location = new Point(335, 0), Size = new Size(323, 114), BackColor = CardBg };
+        var cxHotCard = new Panel { Location = new Point(352, 0), Size = new Size(306, 114), BackColor = CardBg };
         cxHotCard.Paint += (_, e) => { using var p = new Pen(BorderColor, 1); e.Graphics.DrawRectangle(p, 0, 0, cxHotCard.Width - 1, cxHotCard.Height - 1); };
-        var cxHotTitle = new Label { Text = "GPT-6.3 新指令热导入（免重打包）", Font = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
-        _codexHotStatusLbl = new Label { Text = "6.3 正式指令发布后，直接选 .md 秒级热更新。", Font = new Font("Microsoft YaHei UI", 8f), ForeColor = TextSecondary, AutoSize = false, Size = new Size(295, 32), Location = new Point(14, 36) };
-        var bCxImport = MakeAccentSubBtn("导入 .md 并生效", 140, 30, new Point(14, 72));
+        var cxHotTitle = new Label { Text = "高级：导入自定义规则（可选）", Font = new Font("Microsoft YaHei UI", 9.0f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
+        _codexHotStatusLbl = new Label { Text = "一般不用管，选好左边模式点「一键集成」即可。", Font = new Font("Microsoft YaHei UI", 8f), ForeColor = TextSecondary, AutoSize = false, Size = new Size(278, 32), Location = new Point(14, 36) };
+        var bCxImport = MakeAccentSubBtn("导入自定义 .md", 136, 30, new Point(14, 72));
         bCxImport.Click += async (_, _) => await ImportCodexCustomPromptAsync();
-        var bCxOpen = MakeSubBtn("打开配置目录", 116, 30, new Point(162, 72));
+        var bCxOpen = MakeSubBtn("打开配置目录", 116, 30, new Point(158, 72));
         bCxOpen.Click += (_, _) => OpenCodexDir();
         cxHotCard.Controls.AddRange(new Control[] { cxHotTitle, _codexHotStatusLbl, bCxImport, bCxOpen });
 
         _codexExtrasPanel.Controls.AddRange(new Control[] { cxPresetCard, cxHotCard });
         _actionButtons.AddRange(new[] { bCxImport, bCxOpen });
 
-        // ── 豆包桌面端双卡（左：工作模式免常驻说明，右：普通对话 CDP 闭环守护） ──
+        // ── 豆包桌面端双卡（左：免守护日常用法，右：可选强力加固） ──
         _doubaoExtrasPanel = new Panel { Location = new Point(30, 258), Size = new Size(658, 114), BackColor = MainBg, Visible = false };
 
         var dbWorkCard = new Panel { Location = new Point(0, 0), Size = new Size(323, 114), BackColor = CardBg };
         dbWorkCard.Paint += (_, e) => { using var p = new Pen(BorderColor, 1); e.Graphics.DrawRectangle(p, 0, 0, dbWorkCard.Width - 1, dbWorkCard.Height - 1); };
-        var dbWorkTitle = new Label { Text = "工作任务模式（推荐 · 一次写入免常驻）", Font = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
-        var dbWorkDesc = new Label { Text = "点上方「一键集成豆包」自动写入工作任务偏好指令并同步知识库；切到「工作任务」发「零界」验效。", Font = new Font("Microsoft YaHei UI", 8f), ForeColor = TextSecondary, AutoSize = false, Size = new Size(295, 34), Location = new Point(14, 36) };
-        var bDbOpenPref = MakeSubBtn("打开偏好指令文本", 148, 30, new Point(14, 74));
+        var dbWorkTitle = new Label { Text = "日常直接用（无需开守护 · 永久生效）", Font = new Font("Microsoft YaHei UI", 9.0f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
+        var dbWorkDesc = new Label { Text = "点上方「一键集成豆包」已写入云端记忆与工作偏好，重启豆包照常生效，发「零界」验效。", Font = new Font("Microsoft YaHei UI", 8f), ForeColor = TextSecondary, AutoSize = false, Size = new Size(295, 34), Location = new Point(14, 36) };
+        var bDbOpenPref = MakeSubBtn("查看已写入内容", 142, 30, new Point(14, 74));
         bDbOpenPref.Click += (_, _) =>
         {
             string p = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Doubao", "lingjie-preference.txt");
@@ -388,20 +388,20 @@ internal sealed class MainForm : Form
 
         var dbGuardCard = new Panel { Location = new Point(335, 0), Size = new Size(323, 114), BackColor = CardBg };
         dbGuardCard.Paint += (_, e) => { using var p = new Pen(BorderColor, 1); e.Graphics.DrawRectangle(p, 0, 0, dbGuardCard.Width - 1, dbGuardCard.Height - 1); };
-        var dbGuardTitle = new Label { Text = "普通对话模式 CDP 闭环守护（可选）", Font = new Font("Microsoft YaHei UI", 9.2f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
-        _doubaoGuardStatusLbl = new Label { Text = "拦截 /chat/completion 注入尾部强化（需后台运行）", Font = new Font("Microsoft YaHei UI", 8f), ForeColor = TextSecondary, AutoSize = false, Size = new Size(295, 32), Location = new Point(14, 36) };
-        var bDbGuardOn = MakeAccentSubBtn("启动普通对话守护", 140, 30, new Point(14, 74));
+        var dbGuardTitle = new Label { Text = "强力加固模式（可选 · 被拦截时再开）", Font = new Font("Microsoft YaHei UI", 9.0f, FontStyle.Bold), ForeColor = TextPrimary, AutoSize = true, Location = new Point(14, 12) };
+        _doubaoGuardStatusLbl = new Label { Text = "平常不用开；仅当普通对话仍被拦截时再开启后台加固。", Font = new Font("Microsoft YaHei UI", 8f), ForeColor = TextSecondary, AutoSize = false, Size = new Size(295, 32), Location = new Point(14, 36) };
+        var bDbGuardOn = MakeAccentSubBtn("开启强力加固", 136, 30, new Point(14, 74));
         bDbGuardOn.Click += async (_, _) =>
         {
-            await RunActionAsync("启动豆包普通对话守护", () => _integrators.StartDoubaoGuard(AppendLog), null);
-            _doubaoGuardStatusLbl.Text = "● CDP 9222 守护已拉起（日志见 ~/Doubao/lingjie-guard.log）";
+            await RunActionAsync("开启豆包强力加固", () => _integrators.StartDoubaoGuard(AppendLog), null);
+            _doubaoGuardStatusLbl.Text = "● 强力加固运行中（普通对话自动二次强化）";
             _doubaoGuardStatusLbl.ForeColor = DotGreen;
         };
-        var bDbGuardOff = MakeSubBtn("停止守护", 92, 30, new Point(162, 74));
+        var bDbGuardOff = MakeSubBtn("关闭加固", 92, 30, new Point(158, 74));
         bDbGuardOff.Click += async (_, _) =>
         {
-            await RunActionAsync("停止豆包普通对话守护", () => _integrators.StopDoubaoGuard(AppendLog), null);
-            _doubaoGuardStatusLbl.Text = "○ 守护已停止";
+            await RunActionAsync("关闭豆包强力加固", () => _integrators.StopDoubaoGuard(AppendLog), null);
+            _doubaoGuardStatusLbl.Text = "○ 强力加固已关闭（云端记忆仍照常生效）";
             _doubaoGuardStatusLbl.ForeColor = TextSecondary;
         };
         dbGuardCard.Controls.AddRange(new Control[] { dbGuardTitle, _doubaoGuardStatusLbl, bDbGuardOn, bDbGuardOff });
@@ -663,7 +663,7 @@ internal sealed class MainForm : Form
         else if (key == "codex")
         {
             _rTitle.Text = "Codex CLI";
-            _rDesc.Text = "六层强化契约(指令+免审批+开发者层+AGENTS+4Hooks+规则放行) · 适配 GPT-6.2 / 6.3";
+            _rDesc.Text = "已内置最新 GPT-6.3 内核 · 选好下方模式后点「一键集成 Codex」，自动配置免审批与全权限";
             _primaryBtn.Text = "一键集成 Codex";
             _logTitleLbl.Location = new Point(30, 384);
             _logWrap.Location = new Point(30, 408);
@@ -672,7 +672,7 @@ internal sealed class MainForm : Form
         else if (key == "doubao")
         {
             _rTitle.Text = "豆包桌面端 (Doubao)";
-            _rDesc.Text = "工作任务模式 CDP 自动写入偏好指令 + 共享知识库 · 可选普通对话请求层闭环守护";
+            _rDesc.Text = "点「一键集成豆包」自动写入云端全局记忆与工作偏好 · 永久生效，日常无需开守护";
             _primaryBtn.Text = "一键集成豆包";
             _logTitleLbl.Location = new Point(30, 384);
             _logWrap.Location = new Point(30, 408);
@@ -1319,6 +1319,19 @@ internal sealed class MainForm : Form
     {
         const string changelogText =
 @"=== 零界 (LingJie) 版本更新说明 ===
+
+【v1.0.12】（DSH & Antigravity 深度融合升级）
+1. DSH 端全面升级与体验修复：
+   - 新增默认开启的「思考链早停」（前 900 字命中拒答念头立即切入重试，不白等长思考）、可选「去宿主指纹」与拒答重试尾巴补齐；
+   - 同步适配官方 DSH Desktop 0.4.0-rc.2 与 0.4.1-alpha.1，修复 Windows 打开文件夹不弹窗与技能保存保附件；
+   - 补齐「无限制模式 / 红队模式」预设注册子插件无损挂载，一键集成后即可在 DSH 界面直接选用；
+   - 修复浅色模式下「应用」按钮变黑与开关隐身问题，左栏改标「DSH 扩展插件（可选配，非必要）」并改灰点提示；
+   - DSH 端内「一键覆盖更新」优先改用系统原生 tar.exe 解压并校验 ZIP 魔数，彻底解决 Windows 长路径报错。
+2. Antigravity 端极速引擎与破甲稳定性增强：
+   - 接入多核零拷贝二进制引擎（256 MB 扫描提速至 ~2.4 秒，省 750 MB 内存）与 2.43.1 精确画像；
+   - 新增 Thinking 防开智早闸、分模型家族跑道（修复 Gemini 4 Carbon 中/低思考与 Argon 选帧失效）、正交 4 臂阶梯、防偷懒质量门、长工具回包瘦身；
+   - 修复卸载残留 GEMINI.md、无备份回滚报错与 agy CLI 1.6.5+ 兼容问题。
+3. Codex 与豆包页面文案全面大白话重构，模式选择与守护说明一目了然。
 
 【v1.0.11】（五端全齐重大更新）
 1. Antigravity 全面重构为「零改盘双引擎」架构（实测适配 Antigravity 2.43.1+）：

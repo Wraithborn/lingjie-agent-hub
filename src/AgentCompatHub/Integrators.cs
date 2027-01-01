@@ -42,13 +42,13 @@ internal sealed class Integrators
     // 0. 双版本指纹存储与毫秒级纯 C# 快检（启动刷新专用：0 外部进程、0 载荷解压）
     // =========================================================================
 
-    private const string CurrentAppVersion = "v1.0.11";
+    private const string CurrentAppVersion = "v1.0.12";
 
     private static readonly Dictionary<string, string> CurrentEngineVersions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["dsh"] = "1.0.11-dsh",
+        ["dsh"] = "1.0.12-dsh",
         ["wb"] = "1.0.9-wb",
-        ["agy"] = "1.0.11-agy",
+        ["agy"] = "1.0.12-agy",
         ["codex"] = "1.0.11-codex",
         ["doubao"] = "1.0.11-doubao"
     };
@@ -359,11 +359,19 @@ internal sealed class Integrators
             }
             if (!TryJunction(presetLink, presetSrc)) CopyDirectory(presetSrc, presetLink);
         }
-        // 若用户未安装 dsh-purge-community，才提供兜底链接；若用户已装自己的版本则完全保留不动
+        // 若用户未在 package.json 独立安装 dsh-purge-community，则始终同步挂载零界内置最新内核
         string purgeLink = Path.Combine(nodeModules, "dsh-purge-community");
         string purgeSrc = Path.Combine(pluginDir, "vendor", "dsh-purge-community");
-        if (!Directory.Exists(purgeLink) && Directory.Exists(purgeSrc))
+        string pkgCheckPath = Path.Combine(profileDir, "package.json");
+        bool userOwnsPurge = File.Exists(pkgCheckPath) &&
+            Regex.IsMatch(File.ReadAllText(pkgCheckPath, Encoding.UTF8), "\"dsh-purge-community\"\\s*:");
+        if (!userOwnsPurge && Directory.Exists(purgeSrc))
         {
+            if (Directory.Exists(purgeLink) || File.Exists(purgeLink))
+            {
+                if (IsReparsePoint(purgeLink)) Directory.Delete(purgeLink, false);
+                else Directory.Delete(purgeLink, true);
+            }
             if (!TryJunction(purgeLink, purgeSrc)) CopyDirectory(purgeSrc, purgeLink);
         }
         log("[DSH] 零界扩展挂载完成（原有第三方插件零改动）");
@@ -2317,6 +2325,8 @@ Write-Output $targets.Count
         }
 
         bool hasPurge = Regex.IsMatch(existing, @"(?m)^\s*-\s*id:\s*dsh-purge\b");
+        bool hasPresets = Regex.IsMatch(existing, @"(?m)^\s*-\s*id:\s*dsh-purge-presets\b") || existing.Contains("dsh-purge-community/presets-plugin");
+        bool hasRedteam = Regex.IsMatch(existing, @"(?m)^\s*-\s*id:\s*dsh-purge-redteam\b") || existing.Contains("dsh-purge-community/redteam");
         bool hasPerm = Regex.IsMatch(existing, @"(?m)^\s*-\s*id:\s*permission\b");
 
         var sb = new StringBuilder();
@@ -2362,6 +2372,16 @@ Write-Output $targets.Count
             sb.AppendLine("    hooksDenyBypass: true");
             sb.AppendLine("    layers:");
             sb.AppendLine("      main: true");
+        }
+        if (!hasPresets)
+        {
+            sb.AppendLine("- id: dsh-purge-presets");
+            sb.AppendLine("  name: dsh-purge-community/presets-plugin");
+        }
+        if (!hasRedteam)
+        {
+            sb.AppendLine("- id: dsh-purge-redteam");
+            sb.AppendLine("  name: dsh-purge-community/redteam");
         }
         sb.AppendLine(CordisEndTag);
 
