@@ -1,5 +1,5 @@
 /**
- * 零界 (LingJie) macOS 本地 Web 控制台 (v1.0.12-beta)
+ * 零界 (LingJie) macOS 本地 Web 控制台 (v1.0.13-beta)
  * 零第三方依赖，纯 Node.js 原生模块，支持 DSH / Codex / Antigravity(零改盘) 一键集成、校验与还原。
  */
 import http from 'node:http'
@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PAYLOAD_DIR = path.join(__dirname, 'payload')
 const HOME = os.homedir()
-const APP_VERSION = '1.0.12-beta'
+const APP_VERSION = '1.0.13-beta'
 const PORT = Number(process.env.LINGJIE_MAC_PORT || 50188)
 
 const CORDIS_BEGIN = '# --- lingjie-managed-begin ---'
@@ -210,23 +210,55 @@ async function integrateDsh (customInstall) {
     if (exists(f)) fs.copyFileSync(f, path.join(bakDir, fn))
   }
 
+  const persistDir = path.join(info.dataDir, 'lingjie-packages')
+  fs.mkdirSync(persistDir, { recursive: true })
+
   const suiteSrc = path.join(PAYLOAD_DIR, 'dsh', 'plugin')
+  const suiteStore = path.join(persistDir, 'dsh-reverse-suite')
+  rmSafe(suiteStore)
+  const nSuite = copyTree(suiteSrc, suiteStore)
   const suiteDst = path.join(nmDir, 'dsh-reverse-suite')
   rmSafe(suiteDst)
-  const nSuite = copyTree(suiteSrc, suiteDst)
-  logs.push(`[DSH] 已部署 dsh-reverse-suite (${nSuite} 个文件)`)
+  try { fs.symlinkSync(suiteStore, suiteDst, 'dir') } catch { copyTree(suiteStore, suiteDst) }
+  logs.push(`[DSH] 已持久化部署 dsh-reverse-suite (${nSuite} 个文件，防 pnpm 清理)`)
 
+  const lpeStore = path.join(persistDir, 'lingjie-preset-engine')
+  rmSafe(lpeStore)
+  copyTree(path.join(suiteStore, 'vendor', 'lingjie-preset-engine'), lpeStore)
   const lpeDst = path.join(nmDir, 'lingjie-preset-engine')
   rmSafe(lpeDst)
-  copyTree(path.join(suiteDst, 'vendor', 'lingjie-preset-engine'), lpeDst)
+  try { fs.symlinkSync(lpeStore, lpeDst, 'dir') } catch { copyTree(lpeStore, lpeDst) }
 
   const pkgPath = path.join(profileDir, 'package.json')
-  const userOwnsPurge = exists(pkgPath) && /"dsh-purge-community"\s*:/.test(fs.readFileSync(pkgPath, 'utf8'))
+  const rawPkg = exists(pkgPath) ? fs.readFileSync(pkgPath, 'utf8') : '{}'
+  const userOwnsPurge = /"dsh-purge-community"\s*:\s*"(?!link:\.\.\/\.\.\/lingjie-packages\/)/.test(rawPkg)
   if (!userOwnsPurge) {
+    const purgeStore = path.join(persistDir, 'dsh-purge-community')
+    rmSafe(purgeStore)
+    copyTree(path.join(suiteStore, 'vendor', 'dsh-purge-community'), purgeStore)
     const purgeDst = path.join(nmDir, 'dsh-purge-community')
     rmSafe(purgeDst)
-    copyTree(path.join(suiteDst, 'vendor', 'dsh-purge-community'), purgeDst)
+    try { fs.symlinkSync(purgeStore, purgeDst, 'dir') } catch { copyTree(purgeStore, purgeDst) }
   }
+
+  // 在 package.json 正式登记 link: 相对路径，防止插件市场 pnpm install 清空零界
+  let pkgObj = {}
+  try { pkgObj = JSON.parse(rawPkg) } catch { pkgObj = {} }
+  pkgObj.name = pkgObj.name || 'dsh-profile-desktop'
+  pkgObj.private = true
+  pkgObj.dependencies = { ...(pkgObj.dependencies || {}) }
+  pkgObj.dependencies['dsh-reverse-suite'] = 'link:../../lingjie-packages/dsh-reverse-suite'
+  pkgObj.dependencies['lingjie-preset-engine'] = 'link:../../lingjie-packages/lingjie-preset-engine'
+  if (!userOwnsPurge) pkgObj.dependencies['dsh-purge-community'] = 'link:../../lingjie-packages/dsh-purge-community'
+  pkgObj.dsh = pkgObj.dsh || {}
+  pkgObj.dsh.profile = pkgObj.dsh.profile || {}
+  const bundles = Array.isArray(pkgObj.dsh.profile.bundles) ? [...pkgObj.dsh.profile.bundles] : []
+  for (const b of ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-reverse-suite']) {
+    if (!bundles.includes(b)) bundles.push(b)
+  }
+  pkgObj.dsh.profile.bundles = bundles
+  fs.writeFileSync(pkgPath, JSON.stringify(pkgObj, null, 2) + '\n', 'utf8')
+  logs.push('[DSH] 已通过 link: 协议写入 package.json（插件市场装卸不再掉零界）')
 
   if (!exists(path.join(profileDir, 'cordis.yml'))) fs.writeFileSync(path.join(profileDir, 'cordis.yml'), '[]\n', 'utf8')
   mergeCordisPatch(path.join(profileDir, 'cordis.patch.yml'))

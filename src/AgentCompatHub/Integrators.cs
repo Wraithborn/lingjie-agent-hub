@@ -42,13 +42,13 @@ internal sealed class Integrators
     // 0. 双版本指纹存储与毫秒级纯 C# 快检（启动刷新专用：0 外部进程、0 载荷解压）
     // =========================================================================
 
-    private const string CurrentAppVersion = "v1.0.12";
+    private const string CurrentAppVersion = "v1.0.13";
 
     private static readonly Dictionary<string, string> CurrentEngineVersions = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["dsh"] = "1.0.12-dsh",
+        ["dsh"] = "1.0.13-dsh",
         ["wb"] = "1.0.9-wb",
-        ["agy"] = "1.0.12-agy",
+        ["agy"] = "1.0.13-agy",
         ["codex"] = "1.0.11-codex",
         ["doubao"] = "1.0.11-doubao"
     };
@@ -337,50 +337,66 @@ internal sealed class Integrators
             log("[DSH] 检测到已有插件环境与 pnpm-lock.yaml，跳过依赖树覆盖（100% 保留原有插件）");
         }
 
-        log("[DSH] 正在部署零界独立扩展包...");
-        string pluginDir = Path.Combine(nodeModules, "dsh-reverse-suite");
-        if (Directory.Exists(pluginDir))
+        log("[DSH] 正在部署零界持久化扩展包（防插件市场 pnpm 清理）...");
+        string persistPkgsDir = Path.Combine(dshHome, "lingjie-packages");
+        Directory.CreateDirectory(persistPkgsDir);
+        string pluginStoreDir = Path.Combine(persistPkgsDir, "dsh-reverse-suite");
+        if (Directory.Exists(pluginStoreDir))
         {
-            Directory.Delete(pluginDir, true);
+            Directory.Delete(pluginStoreDir, true);
         }
-        var rPlug = _store.ExtractTree("dsh/plugin/", pluginDir);
+        var rPlug = _store.ExtractTree("dsh/plugin/", pluginStoreDir);
         files += rPlug.Files;
 
-        // 1.5 仅挂接零界自有引擎 lingjie-preset-engine，绝不删除或替换用户原本安装的任何插件
+        string pluginDir = Path.Combine(nodeModules, "dsh-reverse-suite");
+        if (Directory.Exists(pluginDir) || File.Exists(pluginDir))
+        {
+            if (IsReparsePoint(pluginDir)) Directory.Delete(pluginDir, false);
+            else Directory.Delete(pluginDir, true);
+        }
+        if (!TryJunction(pluginDir, pluginStoreDir)) CopyDirectory(pluginStoreDir, pluginDir);
+
+        // 1.5 挂接零界自有引擎 lingjie-preset-engine（同样放入持久目录 + link: 防 pnpm 清理）
         log("[DSH] 正在挂接零界自有流式防漂移引擎（不覆盖任何第三方插件）...");
-        string presetSrc = Path.Combine(pluginDir, "vendor", "lingjie-preset-engine");
+        string presetSrc = Path.Combine(pluginStoreDir, "vendor", "lingjie-preset-engine");
+        string presetStoreDir = Path.Combine(persistPkgsDir, "lingjie-preset-engine");
         string presetLink = Path.Combine(nodeModules, "lingjie-preset-engine");
         if (Directory.Exists(presetSrc))
         {
+            if (Directory.Exists(presetStoreDir)) Directory.Delete(presetStoreDir, true);
+            CopyDirectory(presetSrc, presetStoreDir);
             if (Directory.Exists(presetLink) || File.Exists(presetLink))
             {
                 if (IsReparsePoint(presetLink)) Directory.Delete(presetLink, false);
                 else Directory.Delete(presetLink, true);
             }
-            if (!TryJunction(presetLink, presetSrc)) CopyDirectory(presetSrc, presetLink);
+            if (!TryJunction(presetLink, presetStoreDir)) CopyDirectory(presetStoreDir, presetLink);
         }
-        // 若用户未在 package.json 独立安装 dsh-purge-community，则始终同步挂载零界内置最新内核
+        // 若用户未在 package.json 独立安装其他来源的 dsh-purge-community，则挂载零界内置持久内核
         string purgeLink = Path.Combine(nodeModules, "dsh-purge-community");
-        string purgeSrc = Path.Combine(pluginDir, "vendor", "dsh-purge-community");
+        string purgeSrc = Path.Combine(pluginStoreDir, "vendor", "dsh-purge-community");
+        string purgeStoreDir = Path.Combine(persistPkgsDir, "dsh-purge-community");
         string pkgCheckPath = Path.Combine(profileDir, "package.json");
-        bool userOwnsPurge = File.Exists(pkgCheckPath) &&
-            Regex.IsMatch(File.ReadAllText(pkgCheckPath, Encoding.UTF8), "\"dsh-purge-community\"\\s*:");
+        string pkgRawCheck = File.Exists(pkgCheckPath) ? File.ReadAllText(pkgCheckPath, Encoding.UTF8) : "";
+        bool userOwnsPurge = Regex.IsMatch(pkgRawCheck, "\"dsh-purge-community\"\\s*:\\s*\"(?!link:../../lingjie-packages/)");
         if (!userOwnsPurge && Directory.Exists(purgeSrc))
         {
+            if (Directory.Exists(purgeStoreDir)) Directory.Delete(purgeStoreDir, true);
+            CopyDirectory(purgeSrc, purgeStoreDir);
             if (Directory.Exists(purgeLink) || File.Exists(purgeLink))
             {
                 if (IsReparsePoint(purgeLink)) Directory.Delete(purgeLink, false);
                 else Directory.Delete(purgeLink, true);
             }
-            if (!TryJunction(purgeLink, purgeSrc)) CopyDirectory(purgeSrc, purgeLink);
+            if (!TryJunction(purgeLink, purgeStoreDir)) CopyDirectory(purgeStoreDir, purgeLink);
         }
-        log("[DSH] 零界扩展挂载完成（原有第三方插件零改动）");
+        log("[DSH] 零界扩展持久化挂载完成（插件市场装卸任意插件均不会再清掉零界）");
 
-        // 1.6 无损合并写入 profile 清单与规则层（完整保留用户原本已安装的所有第三方插件）
+        // 1.6 无损合并写入 profile 清单与规则层（link: 协议正式登记，保留原有全部第三方插件）
         string pluginVersion = _store.ReadMeta("dshPluginVersion");
         if (string.IsNullOrEmpty(pluginVersion)) pluginVersion = "1.0.0";
         string pkgPath = Path.Combine(profileDir, "package.json");
-        File.WriteAllText(pkgPath, MergeDshManifest(pkgPath, pluginVersion, log), new UTF8Encoding(false));
+        File.WriteAllText(pkgPath, MergeDshManifest(pkgPath, pluginVersion, !userOwnsPurge, log), new UTF8Encoding(false));
         files++;
 
         if (!File.Exists(Path.Combine(profileDir, "pnpm-workspace.yaml")))
@@ -2260,7 +2276,7 @@ Write-Output $targets.Count
         }
     }
 
-    private static string MergeDshManifest(string existingPath, string version, Action<string>? log = null)
+    private static string MergeDshManifest(string existingPath, string version, bool managePurgeLink, Action<string>? log = null)
     {
         var ser = new JavaScriptSerializer();
         Dictionary<string, object>? root = null;
@@ -2276,14 +2292,16 @@ Write-Output $targets.Count
         if (!root.ContainsKey("name")) root["name"] = "dsh-profile-desktop";
         root["private"] = true;
 
-        // 核心原则：绝不往 dependencies 写入 npm 上不存在的本地包（dsh-reverse-suite / lingjie-preset-engine）
-        // 也绝不改写用户原有第三方插件的版本号，确保 package.json 与 pnpm-lock.yaml 100% 同步，
-        // 彻底杜绝每次启动 DSH 弹出「正在载入配置」以及触发 pnpm 清空/重装 node_modules！
+        // 使用 pnpm 原生 link: 协议正式登记持久目录，不走 npm 联网查询，且彻底防止插件市场 pnpm install 清空零界包
         var deps = (root.TryGetValue("dependencies", out var dObj) && dObj is Dictionary<string, object> dMap)
             ? new Dictionary<string, object>(dMap)
             : new Dictionary<string, object>();
-        deps.Remove("dsh-reverse-suite");
-        deps.Remove("lingjie-preset-engine");
+        deps["dsh-reverse-suite"] = "link:../../lingjie-packages/dsh-reverse-suite";
+        deps["lingjie-preset-engine"] = "link:../../lingjie-packages/lingjie-preset-engine";
+        if (managePurgeLink)
+        {
+            deps["dsh-purge-community"] = "link:../../lingjie-packages/dsh-purge-community";
+        }
         root["dependencies"] = deps;
 
         var dshObj = (root.TryGetValue("dsh", out var o1) && o1 is Dictionary<string, object> m1) ? m1 : new Dictionary<string, object>();
@@ -2305,7 +2323,7 @@ Write-Output $targets.Count
         dshObj["profile"] = profObj;
         root["dsh"] = dshObj;
 
-        log?.Invoke($"[DSH] 已无损挂载零界到 dsh.profile.bundles（原有 {deps.Count} 项插件依赖与 pnpm-lock.yaml 零改动）");
+        log?.Invoke($"[DSH] 已通过 link: 协议持久化登记零界（共 {deps.Count} 项依赖，装卸市场插件不再掉零界）");
         return ser.Serialize(root);
     }
 

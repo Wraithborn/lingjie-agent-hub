@@ -10,7 +10,7 @@ const ROOT = 'D:\\AgentCompatHub'
 const STAGING = path.join(ROOT, 'staging')
 const MACOS_DIR = path.join(ROOT, 'macos')
 const DSH_PKG = process.env.DSH_PKG || 'D:\\DeepseekGZQ\\reverse-suite\\pkg\\dsh-reverse-suite'
-const VERSION = '1.0.12-beta'
+const VERSION = '1.0.13-beta'
 const OUT_ZIP = path.join(ROOT, 'dist', '零界', `lingjie-macos-v${VERSION}.zip`)
 const ROOT_PREFIX = `lingjie-macos-v${VERSION}/`
 
@@ -87,6 +87,7 @@ addFile('payload/dsh/apply-offline.mjs', path.join(STAGING, 'dsh-core', 'apply-o
 const brandOverrideMap = new Map([
   ['payload/dsh/plugin/index.js', path.join(STAGING, 'dsh-core', 'brand-override', 'index.js')],
   ['payload/dsh/plugin/lib/patches.js', path.join(STAGING, 'dsh-core', 'brand-override', 'patches.js')],
+  ['payload/dsh/plugin/lib/status.js', path.join(STAGING, 'dsh-core', 'brand-override', 'status.js')],
   ['payload/dsh/plugin/client.js', path.join(STAGING, 'dsh-core', 'brand-override', 'client.js')],
   ['payload/dsh/plugin/icon.svg', path.join(STAGING, 'dsh-core', 'brand-override', 'icon.svg')],
   ['payload/dsh/plugin/locale/zh.json', path.join(STAGING, 'dsh-core', 'brand-override', 'zh.json')],
@@ -206,3 +207,14 @@ fs.closeSync(fd)
 
 const sizeMb = (fs.statSync(OUT_ZIP).size / (1024 * 1024)).toFixed(2)
 console.log(`[完成] macOS 测试包已生成: ${OUT_ZIP} (${sizeMb} MB, 共 ${entries.length} 个文件)`)
+
+try {
+  const desktopDir = path.join(process.env.USERPROFILE || 'C:\\Users\\Administrator', 'Desktop')
+  if (fs.existsSync(desktopDir)) {
+    const desktopZip = path.join(desktopDir, `零界-macOS-v${VERSION.replace('-beta', '')}-测试版.zip`)
+    fs.copyFileSync(OUT_ZIP, desktopZip)
+    console.log(`[桌面] 已同步 macOS 测试包到桌面: ${desktopZip}`)
+  }
+} catch (err) {
+  console.warn(`[桌面] 同步到桌面失败: ${err.message}`)
+}

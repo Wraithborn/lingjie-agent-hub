@@ -1,0 +1,57 @@
+name: Build macOS Desktop App (.app & .dmg)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "目标 Release Tag（将把原生 .dmg 上传到该 Release）"
+        required: true
+        default: "v1.0.13-macos-beta"
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Download macOS payload zip from release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/lj-payload
+          gh release download "${{ inputs.tag }}" -p "lingjie-macos-*.zip" -D /tmp/lj-payload
+          unzip -q /tmp/lj-payload/lingjie-macos-*.zip -d /tmp/lj-payload/extracted
+
+      - name: Compile native Universal WKWebView App (arm64 + x86_64)
+        run: |
+          APP_DIR="/tmp/LingJie.app"
+          mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+          cp macos/app/Info.plist "$APP_DIR/Contents/Info.plist"
+
+          swiftc -O -target arm64-apple-macos12.0 macos/app/main.swift -framework Cocoa -framework WebKit -o /tmp/LingJie-arm64
+          swiftc -O -target x86_64-apple-macos12.0 macos/app/main.swift -framework Cocoa -framework WebKit -o /tmp/LingJie-x86_64
+          lipo -create -output "$APP_DIR/Contents/MacOS/LingJie" /tmp/LingJie-arm64 /tmp/LingJie-x86_64
+          chmod +x "$APP_DIR/Contents/MacOS/LingJie"
+
+          SRC_ROOT="$(find /tmp/lj-payload/extracted -maxdepth 2 -name server.mjs -exec dirname {} \; | head -n 1)"
+          cp -R "$SRC_ROOT/server.mjs" "$SRC_ROOT/payload" "$SRC_ROOT/README-macOS.txt" "$APP_DIR/Contents/Resources/"
+
+          codesign --force --deep --sign - "$APP_DIR"
+
+          mkdir -p /tmp/dmg-stage
+          cp -R "$APP_DIR" "/tmp/dmg-stage/零界.app"
+          ln -s /Applications "/tmp/dmg-stage/Applications"
+          DMG_NAME="lingjie-macos-desktop-${{ inputs.tag }}.dmg"
+          hdiutil create -volname "零界 macOS 测试版" -srcfolder /tmp/dmg-stage -ov -format UDZO "/tmp/$DMG_NAME"
+          ls -lh "/tmp/$DMG_NAME"
+
+      - name: Upload .dmg to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          DMG_NAME="lingjie-macos-desktop-${{ inputs.tag }}.dmg"
+          gh release upload "${{ inputs.tag }}" "/tmp/$DMG_NAME" --clobber

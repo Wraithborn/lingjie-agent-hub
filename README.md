@@ -1,7 +1,7 @@
 # 零界 (LingJie)
 
 <p align="left">
-  <a href="../../releases/latest"><img src="https://img.shields.io/badge/最新版本-v1.0.12-22c55e?style=for-the-badge" alt="最新版本 v1.0.12"></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/badge/最新版本-v1.0.13-22c55e?style=for-the-badge" alt="最新版本 v1.0.13"></a>
   <img src="https://img.shields.io/badge/交流_QQ群-540777699-0ea5e9?style=for-the-badge" alt="交流 QQ 群 540777699">
   <img src="https://img.shields.io/badge/平台-Windows_x64-334155?style=for-the-badge" alt="Windows x64">
   <img src="https://img.shields.io/badge/协议-MIT-64748b?style=for-the-badge" alt="MIT License">

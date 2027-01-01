@@ -15,7 +15,7 @@ const DSH_SEED = process.env.DSH_SEED || path.join(STAGING, 'dsh-seed')
 const BASE_EXE = path.join(ROOT, 'dist', 'base-net48', 'AgentCompatHub.exe')
 const ZIP_PATH = path.join(ROOT, 'dist', 'payload.zip')
 const LZMA_PATH = path.join(ROOT, 'dist', 'payload.zip.lzma')
-const APP_VERSION = '1.0.12'
+const APP_VERSION = '1.0.13'
 const OUT_EXE = path.join(ROOT, 'dist', '零界', `零界-v${APP_VERSION}.exe`)
 
 const MAGIC = 'ACHUB002'
@@ -140,6 +140,7 @@ entries.push({
 const brandOverrideMap = new Map([
   ['dsh/plugin/index.js', path.join(STAGING, 'dsh-core', 'brand-override', 'index.js')],
   ['dsh/plugin/lib/patches.js', path.join(STAGING, 'dsh-core', 'brand-override', 'patches.js')],
+  ['dsh/plugin/lib/status.js', path.join(STAGING, 'dsh-core', 'brand-override', 'status.js')],
   ['dsh/plugin/client.js', path.join(STAGING, 'dsh-core', 'brand-override', 'client.js')],
   ['dsh/plugin/icon.svg', path.join(STAGING, 'dsh-core', 'brand-override', 'icon.svg')],
   ['dsh/plugin/locale/zh.json', path.join(STAGING, 'dsh-core', 'brand-override', 'zh.json')],
@@ -382,6 +383,18 @@ const DSH_ZIP_PATH = path.join(ROOT, 'dist', '零界', 'lingjie-dsh.zip')
   fs.writeSync(dfd, dEocd)
   fs.closeSync(dfd)
   console.log(`[完成] 独立 DSH 插件更新包已生成: ${DSH_ZIP_PATH} (${(fs.statSync(DSH_ZIP_PATH).size / 1048576).toFixed(2)} MB)`)
+}
+
+// 每次打包自动在桌面留一份最新成品
+try {
+  const desktopDir = path.join(process.env.USERPROFILE || 'C:\\Users\\Administrator', 'Desktop')
+  if (fs.existsSync(desktopDir)) {
+    const desktopExe = path.join(desktopDir, `零界-v${APP_VERSION}.exe`)
+    fs.copyFileSync(OUT_EXE, desktopExe)
+    console.log(`[桌面] 已同步最新成品到桌面: ${desktopExe}`)
+  }
+} catch (err) {
+  console.warn(`[桌面] 同步到桌面失败: ${err.message}`)
 }
 
 

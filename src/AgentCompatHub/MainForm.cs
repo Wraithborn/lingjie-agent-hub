@@ -34,7 +34,7 @@ internal sealed class MainForm : Form
     private static readonly Color DotAmber = Color.FromArgb(245, 158, 11);
     private static readonly Color DotBlue = Color.FromArgb(56, 189, 248);
 
-    private const string AppVersion = "v1.0.12";
+    private const string AppVersion = "v1.0.13";
     private const string GithubLatestApi = "https://api.github.com/repos/Wraithborn/lingjie-agent-hub/releases/latest";
     private const string GithubReleaseFallback = "https://github.com/Wraithborn/lingjie-agent-hub/releases/latest";
 
@@ -1319,6 +1319,11 @@ internal sealed class MainForm : Form
     {
         const string changelogText =
 @"=== 零界 (LingJie) 版本更新说明 ===
+
+【v1.0.13】（防装插件掉零界 + 全补丁默认就位 + 6项精简插件）
+- DSH 持久化升级：零界扩展包迁移至 $DSH_HOME/lingjie-packages/ 并通过 pnpm 原生 link: 登记，插件市场装卸任意插件不再清掉零界
+- 全部可用补丁默认开启：#18/#19 及 #97 v2/#98 传输层稳定修复默认全量应用
+- 零界面板精简：扩展插件列表精简为 6 项核心插件，新增「对话无限 Token 预算」即时开关
 
 【v1.0.12】（DSH & Antigravity 深度融合升级）
 1. DSH 端全面升级与体验修复：
